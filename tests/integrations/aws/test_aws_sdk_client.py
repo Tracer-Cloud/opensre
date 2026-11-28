@@ -473,6 +473,19 @@ class TestSecretsNeverReachTheModel:
 
         assert "sk_us-west-2_secret" not in str(result["data"])
 
+    def test_chime_attendee_join_tokens_are_redacted(self, mock_boto3_client) -> None:
+        mock_boto3_client.list_attendees.return_value = {
+            "Attendees": [{"AttendeeId": "a-1", "JoinToken": "join-secret"}],
+            "NextToken": "page-2",
+        }
+
+        result = execute_aws_sdk_call(
+            "chime-sdk-meetings", "list_attendees", parameters={"MeetingId": "m-1"}
+        )
+
+        assert "join-secret" not in str(result["data"])
+        assert result["data"]["NextToken"] == "page-2"
+
     def test_vpn_pre_shared_keys_are_redacted(self, mock_boto3_client) -> None:
         mock_boto3_client.describe_vpn_connections.return_value = {
             "VpnConnections": [

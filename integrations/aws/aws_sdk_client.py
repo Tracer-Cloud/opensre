@@ -115,6 +115,7 @@ REDACTED_RESPONSE_KEY_PARTS = (
     "sessionkey",  # LoRaWAN ABP SessionKeys
     "appkey",  # LoRaWAN OTAA root keys (AppKey, NwkKey)
     "nwkkey",
+    "jointoken",  # Chime SDK attendee JoinToken lets the holder join the meeting
     "customergatewayconfiguration",  # EC2 VPN config XML embeds <pre_shared_key>
 )
 
