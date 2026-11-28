@@ -80,11 +80,10 @@ def _lock_timeout_error() -> IntegrationStoreLockTimeout:
 
 
 def _credentials_dict(record: dict[str, Any]) -> dict[str, Any]:
-    """Return a record's credentials mapping, treating absent/null as empty.
+    """Return the record's credentials mapping, or an empty mapping.
 
-    ``dict(record.get("credentials", {}))`` raises on an explicit JSON null
-    (and on other non-mappings), which used to make one bad record abort the
-    whole store load.
+    Only a mapping is a valid credentials value; absent or non-mapping values
+    are treated as no credentials.
     """
     credentials = record.get("credentials")
     return dict(credentials) if isinstance(credentials, dict) else {}
@@ -199,9 +198,8 @@ def _load_raw_unlocked() -> tuple[dict[str, Any], bool]:
     if not isinstance(data, dict) or "integrations" not in data:
         return {"version": _VERSION, "integrations": []}, False
 
-    # A hand-edited or partially written store can contain a non-mapping entry.
-    # Drop those before any consumer calls .get() on them, so one bad record
-    # cannot make every other integration unreadable.
+    # Store entries must be mappings; ignore any others at the read boundary
+    # so they cannot hide the valid records in the same store.
     integrations = data.get("integrations")
     if isinstance(integrations, list):
         records = [r for r in integrations if isinstance(r, dict)]
