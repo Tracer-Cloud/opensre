@@ -415,7 +415,8 @@ def _record_instances(record: dict[str, Any]) -> list[dict[str, Any]]:
     """
     if isinstance(record.get("instances"), list):
         return [inst if isinstance(inst, dict) else {} for inst in record["instances"]]
-    credentials = dict(record.get("credentials", {}))
+    raw_credentials = record.get("credentials")
+    credentials = dict(raw_credentials) if isinstance(raw_credentials, dict) else {}
     for key, value in record.items():
         if key in _STRUCTURAL_RECORD_FIELDS or key == "credentials":
             continue

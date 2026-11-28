@@ -10,10 +10,13 @@ from unittest.mock import patch
 
 import pytest
 
+from integrations._catalog_impl import _record_instances
 from integrations.store import (
     _VERSION,
     _load_raw,
     _migrate_record_v1_to_v2,
+    _wrap_as_instances,
+    load_integrations,
 )
 
 
@@ -58,6 +61,69 @@ def test_v1_aws_record_with_top_level_role_arn_migrates_correctly() -> None:
     assert "role_arn" not in {
         k for k in migrated if k not in ("id", "service", "status", "instances")
     }
+
+
+def test_v1_record_with_null_credentials_migrates_to_empty_credentials() -> None:
+    record = {
+        "id": "github-1",
+        "service": "github",
+        "status": "active",
+        "credentials": None,
+    }
+    migrated = _migrate_record_v1_to_v2(record)
+    assert migrated["instances"][0]["credentials"] == {}
+
+
+def test_wrap_as_instances_with_null_credentials() -> None:
+    instances = _wrap_as_instances({"service": "github", "credentials": None})
+    assert instances[0]["credentials"] == {}
+
+
+def test_catalog_record_instances_with_null_credentials() -> None:
+    instances = _record_instances({"service": "github", "credentials": None})
+    assert instances[0]["credentials"] == {}
+
+
+def test_load_raw_skips_non_mapping_records(tmp_path: Path) -> None:
+    store_file = tmp_path / "integrations.json"
+    _write_store(
+        store_file,
+        {
+            "version": _VERSION,
+            "integrations": [
+                "oops",
+                {
+                    "service": "github",
+                    "status": "active",
+                    "instances": [{"name": "default", "tags": {}, "credentials": {"token": "t"}}],
+                },
+            ],
+        },
+    )
+    with patch("integrations.store.STORE_PATH", store_file):
+        data = _load_raw()
+    assert [record["service"] for record in data["integrations"]] == ["github"]
+
+
+def test_load_integrations_skips_non_mapping_records(tmp_path: Path) -> None:
+    store_file = tmp_path / "integrations.json"
+    _write_store(
+        store_file,
+        {
+            "version": _VERSION,
+            "integrations": [
+                "oops",
+                {
+                    "service": "github",
+                    "status": "active",
+                    "instances": [{"name": "default", "tags": {}, "credentials": {"token": "t"}}],
+                },
+            ],
+        },
+    )
+    with patch("integrations.store.STORE_PATH", store_file):
+        records = load_integrations()
+    assert [record["service"] for record in records] == ["github"]
 
 
 def test_v2_record_passes_through_unchanged() -> None:

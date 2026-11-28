@@ -79,6 +79,17 @@ def _lock_timeout_error() -> IntegrationStoreLockTimeout:
     )
 
 
+def _credentials_dict(record: dict[str, Any]) -> dict[str, Any]:
+    """Return a record's credentials mapping, treating absent/null as empty.
+
+    ``dict(record.get("credentials", {}))`` raises on an explicit JSON null
+    (and on other non-mappings), which used to make one bad record abort the
+    whole store load.
+    """
+    credentials = record.get("credentials")
+    return dict(credentials) if isinstance(credentials, dict) else {}
+
+
 def _migrate_record_v1_to_v2(record: dict[str, Any]) -> dict[str, Any]:
     """Migrate a single integration record from v1 shape to v2.
 
@@ -92,7 +103,7 @@ def _migrate_record_v1_to_v2(record: dict[str, Any]) -> dict[str, Any]:
     """
     if isinstance(record.get("instances"), list):
         return record
-    credentials = dict(record.get("credentials", {}))
+    credentials = _credentials_dict(record)
     for key, value in record.items():
         if key in _STRUCTURAL_RECORD_FIELDS or key == "credentials":
             continue
@@ -187,6 +198,22 @@ def _load_raw_unlocked() -> tuple[dict[str, Any], bool]:
         return {"version": _VERSION, "integrations": []}, False
     if not isinstance(data, dict) or "integrations" not in data:
         return {"version": _VERSION, "integrations": []}, False
+
+    # A hand-edited or partially written store can contain a non-mapping entry.
+    # Drop those before any consumer calls .get() on them, so one bad record
+    # cannot make every other integration unreadable.
+    integrations = data.get("integrations")
+    if isinstance(integrations, list):
+        records = [r for r in integrations if isinstance(r, dict)]
+        if len(records) != len(integrations):
+            logger.warning(
+                "Skipping %d malformed integration record(s) in %s",
+                len(integrations) - len(records),
+                resolve_store_path(),
+            )
+    else:
+        records = []
+    data = {**data, "integrations": records}
 
     return _migrate_if_needed(data)
 
@@ -315,7 +342,7 @@ def _wrap_as_instances(entry: dict[str, Any]) -> list[dict[str, Any]]:
     """
     if isinstance(entry.get("instances"), list):
         return [inst for inst in entry["instances"] if isinstance(inst, dict)]
-    credentials = dict(entry.get("credentials", {}))
+    credentials = _credentials_dict(entry)
     for key, value in entry.items():
         if key in _STRUCTURAL_RECORD_FIELDS or key == "credentials":
             continue
