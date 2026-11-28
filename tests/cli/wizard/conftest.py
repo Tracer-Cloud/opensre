@@ -21,23 +21,24 @@ imported reference) would quietly call ``api.anthropic.com`` with a live key and
 still go **green** — passing for the wrong reason and making the assertions
 above it vacuous.
 
-This fixture removes that failure mode: any attempt to open a non-loopback
-socket during a wizard test raises a loud ``AssertionError`` naming the fix.
+This fixture removes that failure mode: any attempt to open a socket during a
+wizard test raises a loud ``LiveNetworkCallBlocked`` naming the fix.
 
-The only exception is *loopback* (127.0.0.0/8, ::1, localhost). Loopback traffic
-cannot leave the host, so allowing it does not weaken the anti-live-API purpose
-of the guard. It is required on Windows: ``ProactorEventLoop.__init__`` creates
-its self-pipe with ``socket.socketpair()``, whose stdlib fallback performs a
-``connect(("127.0.0.1", port))``. Without the allowlist, *every* asyncio event
-loop — and therefore every ``prompt_toolkit`` prompt test — fails on Windows
-while the same tests pass on Unix, where ``socketpair()`` is a native syscall.
+The sole exception is the loopback ``connect`` performed by
+``socket.socketpair()`` on Windows, where CPython's fallback builds the pair
+over TCP and ``ProactorEventLoop`` needs it to create any asyncio event loop.
+The exception is scoped to the duration of ``socketpair()`` itself: an explicit
+loopback connect (e.g. to a local LiteLLM gateway) is still blocked, because
+loopback alone does not guarantee that a live provider request is not made.
+On Unix ``socketpair()`` is a native syscall and never calls ``connect``.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import socket
-from typing import Never
+import threading
+from typing import Any, Never
 
 import pytest
 
@@ -50,15 +51,19 @@ _MESSAGE = (
 )
 
 _LOOPBACK_HOSTNAMES = frozenset({"localhost", "ip6-localhost", "ip6-loopback"})
+_socketpair_depth = threading.local()
+
+
+def _in_socketpair() -> bool:
+    return getattr(_socketpair_depth, "depth", 0) > 0
 
 
 def _is_loopback(address: object) -> bool:
     """Return True only for addresses that cannot route off this host.
 
-    Handles the address forms accepted by ``socket.connect`` / ``connect_ex``
-    and ``socket.create_connection``: a ``(host, port)`` tuple, a bare host
-    string, and the bracketed IPv6 form used in URLs. Unknown or malformed
-    values are treated as non-loopback so the guard fails closed.
+    Handles the ``(host, port)`` tuple, bare host string and bracketed IPv6
+    forms accepted by ``socket.connect``. Unknown or malformed values are
+    treated as non-loopback so the guard fails closed.
     """
     host = address[0] if isinstance(address, (tuple, list)) and address else address
     if isinstance(host, bytes):
@@ -99,30 +104,34 @@ class LiveNetworkCallBlocked(BaseException):
 
 @pytest.fixture(autouse=True)
 def _no_live_provider_calls(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail loudly if any wizard test opens a real *outbound* socket."""
+    """Fail loudly if any wizard test opens a real socket."""
 
     original_connect = socket.socket.connect
-    original_connect_ex = socket.socket.connect_ex
-    original_create_connection = socket.create_connection
+    original_socketpair = socket.socketpair
 
     def _boom(*_args: object, **_kwargs: object) -> Never:
         raise LiveNetworkCallBlocked(_MESSAGE)
 
-    def guarded_connect(sock: socket.socket, address: object, *args: object, **kwargs: object) -> object:
-        if _is_loopback(address):
+    def guarded_socketpair(*args: Any, **kwargs: Any) -> tuple[socket.socket, socket.socket]:
+        depth = getattr(_socketpair_depth, "depth", 0)
+        _socketpair_depth.depth = depth + 1
+        try:
+            return original_socketpair(*args, **kwargs)
+        finally:
+            _socketpair_depth.depth = depth
+
+    def guarded_connect(sock: socket.socket, address: Any, *args: Any, **kwargs: Any) -> Any:
+        if _in_socketpair() and _is_loopback(address):
             return original_connect(sock, address, *args, **kwargs)
         return _boom(address)
 
-    def guarded_connect_ex(sock: socket.socket, address: object, *args: object, **kwargs: object) -> object:
-        if _is_loopback(address):
-            return original_connect_ex(sock, address, *args, **kwargs)
+    def guarded_connect_ex(sock: socket.socket, address: Any, *args: Any, **kwargs: Any) -> Any:
         return _boom(address)
 
-    def guarded_create_connection(address: object, *args: object, **kwargs: object) -> object:
-        if _is_loopback(address):
-            return original_create_connection(address, *args, **kwargs)
+    def guarded_create_connection(address: object, *args: Any, **kwargs: Any) -> Any:
         return _boom(address)
 
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
     monkeypatch.setattr(socket, "create_connection", guarded_create_connection)
+    monkeypatch.setattr(socket, "socketpair", guarded_socketpair)
