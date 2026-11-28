@@ -52,6 +52,27 @@ def test_search_logs_success(client, mock_httpx_client):
     assert result["logs"][0]["message"] == "log message"
 
 
+def test_search_logs_null_event_attributes_does_not_fail_page(client, mock_httpx_client):
+    mock_instance = MagicMock()
+    mock_response = MagicMock()
+    mock_response.json.return_value = {
+        "data": [
+            {"attributes": None},
+            {"attributes": {"message": "ok", "attributes": {"pod": "node-1"}}},
+        ]
+    }
+    mock_instance.post.return_value = mock_response
+    mock_httpx_client.return_value = mock_instance
+
+    result = client.search_logs("error")
+
+    assert result["success"] is True
+    assert result["total"] == 2
+    assert result["logs"][0]["message"] == ""
+    assert result["logs"][1]["message"] == "ok"
+    assert result["logs"][1]["pod"] == "node-1"
+
+
 def test_search_logs_empty_data(client, mock_httpx_client):
     mock_instance = MagicMock()
 
@@ -203,6 +224,23 @@ def test_get_events_success(client, mock_httpx_client):
 
     assert result["success"] is True
     assert result["events"][0]["title"] == "event title"
+
+
+def test_get_events_null_event_attributes_does_not_fail_page(client, mock_httpx_client):
+    mock_instance = MagicMock()
+    mock_response = MagicMock()
+    mock_response.json.return_value = {
+        "data": [{"attributes": None}, {"attributes": {"title": "event title"}}]
+    }
+    mock_instance.post.return_value = mock_response
+    mock_httpx_client.return_value = mock_instance
+
+    result = client.get_events("error")
+
+    assert result["success"] is True
+    assert result["total"] == 2
+    assert result["events"][0]["title"] == ""
+    assert result["events"][1]["title"] == "event title"
 
 
 def test_get_events_empty(client, mock_httpx_client):

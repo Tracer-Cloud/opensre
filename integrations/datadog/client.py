@@ -94,7 +94,7 @@ class DatadogClient:
 
             logs = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
+                attrs = event.get("attributes") or {}
                 custom = attrs.get("attributes", {}) or {}
                 log = {
                     "timestamp": attrs.get("timestamp", ""),
@@ -340,7 +340,7 @@ class DatadogClient:
 
             events = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
+                attrs = event.get("attributes") or {}
                 events.append(
                     {
                         "timestamp": attrs.get("timestamp", ""),
@@ -399,7 +399,7 @@ class DatadogAsyncClient:
             duration_ms = int((time.monotonic() - t0) * 1000)
             logs = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
+                attrs = event.get("attributes") or {}
                 custom = attrs.get("attributes", {}) or {}
                 log = {
                     "timestamp": attrs.get("timestamp", ""),
@@ -521,7 +521,7 @@ class DatadogAsyncClient:
             duration_ms = int((time.monotonic() - t0) * 1000)
             events = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
+                attrs = event.get("attributes") or {}
                 events.append(
                     {
                         "timestamp": attrs.get("timestamp", ""),

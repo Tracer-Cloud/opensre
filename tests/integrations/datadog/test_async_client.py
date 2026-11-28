@@ -105,6 +105,49 @@ async def test_fetch_all_success_strong(async_client, mock_async_httpx):
     assert mock_instance.get.call_count == 1
 
 
+@pytest.mark.asyncio
+async def test_fetch_all_null_event_attributes_does_not_fail_page(async_client, mock_async_httpx):
+    mock_instance = MagicMock()
+    mock_async_httpx.return_value.__aenter__.return_value = mock_instance
+
+    log_response = MagicMock()
+    log_response.json.return_value = {
+        "data": [{"attributes": None}, {"attributes": {"message": "ok"}}]
+    }
+    log_response.raise_for_status.return_value = None
+
+    event_response = MagicMock()
+    event_response.json.return_value = {
+        "data": [{"attributes": None}, {"attributes": {"title": "ok"}}]
+    }
+    event_response.raise_for_status.return_value = None
+
+    monitor_response = MagicMock()
+    monitor_response.json.return_value = []
+    monitor_response.raise_for_status.return_value = None
+
+    async def post_router(*args, **kwargs):
+        return log_response if "logs" in str(args[0]) else event_response
+
+    mock_instance.post = AsyncMock(side_effect=post_router)
+    mock_instance.get = AsyncMock(return_value=monitor_response)
+
+    result = await async_client.fetch_all(
+        logs_query="error",
+        time_range_minutes=15,
+        logs_limit=100,
+        monitor_query="error",
+        events_query="error",
+    )
+
+    assert result["logs"]["success"] is True
+    assert result["logs"]["logs"][0]["message"] == ""
+    assert result["logs"]["logs"][1]["message"] == "ok"
+    assert result["events"]["success"] is True
+    assert result["events"]["events"][0]["title"] == ""
+    assert result["events"]["events"][1]["title"] == "ok"
+
+
 # -------------------------
 # partial failure
 # -------------------------
