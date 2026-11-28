@@ -486,6 +486,33 @@ class TestSecretsNeverReachTheModel:
         assert "join-secret" not in str(result["data"])
         assert result["data"]["NextToken"] == "page-2"
 
+    @pytest.mark.parametrize(
+        ("service", "operation", "response", "secret"),
+        [
+            (
+                "wickr",
+                "get_oidc_info",
+                {"openidConnectInfo": {"issuer": "https://idp", "secret": "oidc-secret"}},
+                "oidc-secret",
+            ),
+            (
+                "bedrock-agentcore",
+                "get_resource_api_key",
+                {"apiKey": "agentcore-key"},
+                "agentcore-key",
+            ),
+        ],
+    )
+    def test_fields_the_service_model_marks_sensitive_are_redacted(
+        self, mock_boto3_client, service: str, operation: str, response: dict, secret: str
+    ) -> None:
+        getattr(mock_boto3_client, operation).return_value = response
+
+        result = execute_aws_sdk_call(service, operation, parameters={})
+
+        assert result["success"] is True
+        assert secret not in str(result["data"])
+
     def test_vpn_pre_shared_keys_are_redacted(self, mock_boto3_client) -> None:
         mock_boto3_client.describe_vpn_connections.return_value = {
             "VpnConnections": [

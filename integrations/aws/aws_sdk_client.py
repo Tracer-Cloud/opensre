@@ -10,6 +10,8 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError, NoCredentialsError, ParamValidationError
 
+from integrations.aws.sensitive_fields import redact_sensitive_members
+
 # Read-only operation patterns (allowlist)
 ALLOWED_OPERATION_PATTERNS = [
     r"^describe_.*",
@@ -116,6 +118,8 @@ REDACTED_RESPONSE_KEY_PARTS = (
     "appkey",  # LoRaWAN OTAA root keys (AppKey, NwkKey)
     "nwkkey",
     "jointoken",  # Chime SDK attendee JoinToken lets the holder join the meeting
+    "accesstoken",  # OAuth access and refresh tokens (Wickr OIDC token info)
+    "refreshtoken",
     "customergatewayconfiguration",  # EC2 VPN config XML embeds <pre_shared_key>
 )
 
@@ -340,8 +344,10 @@ def execute_aws_sdk_call(
             response = operation()
 
         # Sanitize response
+        # Fields the service model marks sensitive, then the keyword and URL checks.
+        modeled = redact_sensitive_members(service_name, operation_name, response, REDACTED)
         sanitized_data = _redact_presigned_fields(
-            service_name, operation_name, _sanitize_response(response)
+            service_name, operation_name, _sanitize_response(modeled)
         )
 
         return {
