@@ -40,6 +40,12 @@ def _search(query: str, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any]
         'index=main | map search="search index=other | delete"',
         "index=main | ``` comment ``` delete",
         "index=main |```multi\nline```outputlookup x.csv",
+        # A double quote inside a single-quoted field name pairs with a later one.
+        """index=main | eval x='a"b' | outputlookup "p.csv\"""",
+        # An apostrophe that is plain text shifts every pairing after it.
+        """index=main it's fine | eval x='a"b' | outputlookup "p.csv\"""",
+        "index=main | runshellscript x.sh",
+        "index=main | summaryindex index=planted",
     ],
 )
 def test_unsafe_spl_never_reaches_splunk(query: str, monkeypatch: pytest.MonkeyPatch) -> None:

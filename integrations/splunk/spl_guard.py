@@ -17,6 +17,7 @@ import re
 _BLOCKED_COMMANDS = frozenset(
     {
         "collect",
+        "crawl",
         "dbxoutput",
         "dbxquery",
         "delete",
@@ -29,9 +30,16 @@ _BLOCKED_COMMANDS = frozenset(
         "outputtext",
         "rest",
         "run",
+        "runshellscript",
         "script",
         "sendalert",
         "sendemail",
+        "sichart",
+        "sirare",
+        "sistats",
+        "sitimechart",
+        "sitop",
+        "summaryindex",
         "tscollect",
     }
 )
@@ -47,8 +55,14 @@ def _blank(match: re.Match[str]) -> str:
 
 
 def unsafe_spl_problem(query: str) -> str | None:
-    """Why ``query`` may not run as an investigation search, or ``None`` if it may."""
-    code = _QUOTED_OR_COMMENT.sub(_blank, query)
+    """Why ``query`` may not run as an investigation search, or ``None`` if it may.
+
+    Quoted terms and comments are set aside only when their pairing is certain.
+    A single quote quotes a field name in some commands and is plain text in
+    others, so with one present a ``"`` can pair across a real command and hide
+    it; then the whole text is checked as written.
+    """
+    code = query if "'" in query else _QUOTED_OR_COMMENT.sub(_blank, query)
     commands = {match.group(1).lower() for match in _COMMAND.finditer(code)}
     blocked = sorted(commands & _BLOCKED_COMMANDS)
     if blocked:

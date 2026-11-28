@@ -11,7 +11,7 @@ from core.domain.types.tools import ToolSurface
 from core.tool import SideEffectLevel, report_run_error
 from core.tool_framework import tool
 from core.tool_framework.utils import tool_unavailable
-from integrations.snowflake.sql_guard import read_only_sql_problem
+from integrations.snowflake.sql_guard import has_limit, read_only_sql_problem, sql_code
 
 _DEFAULT_MAX_RESULTS = 50
 _MAX_HARD_LIMIT = 200
@@ -57,12 +57,12 @@ def _default_query(limit: int) -> str:
 
 def _ensure_sql_limit(query: str, limit: int) -> str:
     normalized = query.strip().rstrip(";")
-    if not normalized:
+    if not sql_code(normalized).strip():
         return _default_query(limit)
-    lowered = normalized.lower()
-    if " limit " in f" {lowered} ":
+    if has_limit(normalized):
         return normalized
-    return f"{normalized} LIMIT {limit}"
+    # On its own line, so a trailing ``--`` comment cannot swallow the limit.
+    return f"{normalized}\nLIMIT {limit}"
 
 
 def _auth_header(token: str) -> dict[str, str]:

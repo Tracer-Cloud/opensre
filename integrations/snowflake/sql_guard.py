@@ -94,4 +94,14 @@ def read_only_sql_problem(statement: str) -> str | None:
     return None
 
 
-__all__ = ["read_only_sql_problem"]
+def sql_code(statement: str) -> str:
+    """``statement`` with comments and quoted text blanked: only SQL is left."""
+    return _LITERALS_AND_COMMENTS.sub(" ", statement)
+
+
+def has_limit(statement: str) -> bool:
+    """Whether ``statement`` carries its own ``LIMIT``, outside comments and quotes."""
+    return "limit" in {word.lower() for word in _WORD.findall(sql_code(statement))}
+
+
+__all__ = ["has_limit", "read_only_sql_problem", "sql_code"]
