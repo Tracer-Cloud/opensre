@@ -44,6 +44,9 @@ def _search(query: str, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any]
         """index=main | eval x='a"b' | outputlookup "p.csv\"""",
         # An apostrophe that is plain text shifts every pairing after it.
         """index=main it's fine | eval x='a"b' | outputlookup "p.csv\"""",
+        # With an apostrophe present, a comment still cannot hide the command after it.
+        """index=main message="it's fine" | ``` note ``` delete""",
+        """index=main it's fine |```x```outputlookup p.csv""",
         "index=main | runshellscript x.sh",
         "index=main | summaryindex index=planted",
     ],

@@ -46,6 +46,7 @@ _BLOCKED_COMMANDS = frozenset(
 # Quoted strings, and ```...``` comments, which Splunk turns into whitespace
 # before parsing, so a comment cannot hide the command that follows it.
 _QUOTED_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|```.*?```', re.DOTALL)
+_COMMENT = re.compile(r"```.*?```", re.DOTALL)
 # A command name follows the start of the search, a pipe, or a subsearch bracket.
 _COMMAND = re.compile(r"(?:^|[|\[])\s*([A-Za-z_][A-Za-z0-9_]*)")
 
@@ -60,10 +61,14 @@ def unsafe_spl_problem(query: str) -> str | None:
     Quoted terms and comments are set aside only when their pairing is certain.
     A single quote quotes a field name in some commands and is plain text in
     others, so with one present a ``"`` can pair across a real command and hide
-    it; then the whole text is checked as written.
+    it. Then the text is checked both as written and with only comments
+    removed, so neither a quote pairing nor a comment can hide a command.
     """
-    code = query if "'" in query else _QUOTED_OR_COMMENT.sub(_blank, query)
-    commands = {match.group(1).lower() for match in _COMMAND.finditer(code)}
+    if "'" in query:
+        texts: tuple[str, ...] = (query, _COMMENT.sub(" ", query))
+    else:
+        texts = (_QUOTED_OR_COMMENT.sub(_blank, query),)
+    commands = {match.group(1).lower() for text in texts for match in _COMMAND.finditer(text)}
     blocked = sorted(commands & _BLOCKED_COMMANDS)
     if blocked:
         return f"SPL command not allowed in investigation searches: {', '.join(blocked)}."
