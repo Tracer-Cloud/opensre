@@ -361,3 +361,52 @@ def test_get_pods_on_node_missing_tags(client):
 
     assert result["success"] is True
     assert result["pods"] == []
+
+
+# -------------------------
+# malformed events (finding 7)
+# -------------------------
+
+
+def test_search_logs_skips_event_with_null_attributes(client, mock_httpx_client):
+    mock_instance = MagicMock()
+    mock_instance.post.return_value = MagicMock(
+        json=lambda: {
+            "data": [
+                {"attributes": {"message": "good"}},
+                # A null nested custom-attributes map is the same shape one level down.
+                {"attributes": {"message": "nested-null", "attributes": None}},
+                {"attributes": None},
+                {"attributes": "not-a-mapping"},
+                "not-an-event",
+            ]
+        },
+        raise_for_status=MagicMock(),
+    )
+    mock_httpx_client.return_value = mock_instance
+
+    result = client.search_logs("error")
+
+    assert result["success"] is True
+    assert [log["message"] for log in result["logs"]] == ["good", "nested-null"]
+    assert result["total"] == 2
+
+
+def test_get_events_skips_event_with_null_attributes(client, mock_httpx_client):
+    mock_instance = MagicMock()
+    mock_instance.post.return_value = MagicMock(
+        json=lambda: {
+            "data": [
+                {"attributes": {"title": "good event"}},
+                {"attributes": None},
+            ]
+        },
+        raise_for_status=MagicMock(),
+    )
+    mock_httpx_client.return_value = mock_instance
+
+    result = client.get_events()
+
+    assert result["success"] is True
+    assert [event["title"] for event in result["events"]] == ["good event"]
+    assert result["total"] == 1

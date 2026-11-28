@@ -25,6 +25,25 @@ _DEFAULT_TIMEOUT = 30
 DatadogConfig = DatadogIntegrationConfig
 
 
+def _event_attributes(event: Any) -> dict[str, Any] | None:
+    """Return an event's attribute mapping, or None if the event is unusable.
+
+    Datadog returns ``"attributes": null`` for events it could not index. A
+    single such entry used to raise AttributeError on the ``.get`` below and
+    abort the whole page, so the caller skips these instead.
+    """
+    if not isinstance(event, dict):
+        return None
+    attrs = event.get("attributes")
+    return attrs if isinstance(attrs, dict) else None
+
+
+def _custom_attributes(attrs: dict[str, Any]) -> dict[str, Any]:
+    """Return the nested custom-attribute mapping, or an empty dict."""
+    custom = attrs.get("attributes")
+    return custom if isinstance(custom, dict) else {}
+
+
 class DatadogClient:
     """Synchronous client for querying Datadog logs, events, and monitors."""
 
@@ -94,8 +113,10 @@ class DatadogClient:
 
             logs = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
-                custom = attrs.get("attributes", {}) or {}
+                attrs = _event_attributes(event)
+                if attrs is None:
+                    continue
+                custom = _custom_attributes(attrs)
                 log = {
                     "timestamp": attrs.get("timestamp", ""),
                     "message": attrs.get("message", ""),
@@ -340,7 +361,9 @@ class DatadogClient:
 
             events = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
+                attrs = _event_attributes(event)
+                if attrs is None:
+                    continue
                 events.append(
                     {
                         "timestamp": attrs.get("timestamp", ""),
@@ -399,8 +422,10 @@ class DatadogAsyncClient:
             duration_ms = int((time.monotonic() - t0) * 1000)
             logs = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
-                custom = attrs.get("attributes", {}) or {}
+                attrs = _event_attributes(event)
+                if attrs is None:
+                    continue
+                custom = _custom_attributes(attrs)
                 log = {
                     "timestamp": attrs.get("timestamp", ""),
                     "message": attrs.get("message", ""),
@@ -521,7 +546,9 @@ class DatadogAsyncClient:
             duration_ms = int((time.monotonic() - t0) * 1000)
             events = []
             for event in data.get("data", []):
-                attrs = event.get("attributes", {})
+                attrs = _event_attributes(event)
+                if attrs is None:
+                    continue
                 events.append(
                     {
                         "timestamp": attrs.get("timestamp", ""),

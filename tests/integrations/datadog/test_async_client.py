@@ -189,3 +189,52 @@ def test_async_is_configured_true(config):
 def test_async_is_configured_false():
     client = DatadogAsyncClient(DatadogConfig(api_key="", app_key=""))
     assert client.is_configured is False
+
+
+# -------------------------
+# malformed events (finding 7)
+# -------------------------
+
+
+@pytest.mark.asyncio
+async def test_async_search_logs_skips_event_with_null_attributes(async_client):
+    mock_instance = MagicMock()
+    mock_instance.post = AsyncMock(
+        return_value=MagicMock(
+            json=lambda: {
+                "data": [
+                    {"attributes": {"message": "good"}},
+                    {"attributes": None},
+                ]
+            },
+            raise_for_status=MagicMock(),
+        )
+    )
+
+    result = await async_client._search_logs(mock_instance, "error", 15, 100)
+
+    assert result["success"] is True
+    assert [log["message"] for log in result["logs"]] == ["good"]
+    assert result["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_async_get_events_skips_event_with_null_attributes(async_client):
+    mock_instance = MagicMock()
+    mock_instance.post = AsyncMock(
+        return_value=MagicMock(
+            json=lambda: {
+                "data": [
+                    {"attributes": {"title": "good event"}},
+                    {"attributes": None},
+                ]
+            },
+            raise_for_status=MagicMock(),
+        )
+    )
+
+    result = await async_client._get_events(mock_instance, None, 60)
+
+    assert result["success"] is True
+    assert [event["title"] for event in result["events"]] == ["good event"]
+    assert result["total"] == 1
