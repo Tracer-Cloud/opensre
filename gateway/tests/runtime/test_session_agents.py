@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -569,6 +570,42 @@ def test_drop_session_removes_cached_agent_and_output(monkeypatch: pytest.Monkey
     assert pool.cached_session_ids == frozenset()
     second = pool.agent_for(session=session, output=MagicMock(), logger=logger)
     assert second is not first
+
+
+def test_drop_session_keeps_the_lock_while_a_turn_is_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A session dropped mid-turn must still serialize the next turn on the same lock."""
+    pool = _fake_agent_pool(monkeypatch)
+    session_id = "ses_dropped_mid_turn"
+    entered = threading.Event()
+    release = threading.Event()
+    ran_concurrently = False
+
+    def first_turn() -> None:
+        with pool._lock_for(session_id):
+            entered.set()
+            assert release.wait(timeout=5)
+
+    first = threading.Thread(target=first_turn)
+    first.start()
+    assert entered.wait(timeout=5)
+
+    pool.drop_session(session_id)
+
+    def second_turn() -> None:
+        nonlocal ran_concurrently
+        with pool._lock_for(session_id):
+            ran_concurrently = True
+
+    second = threading.Thread(target=second_turn)
+    second.start()
+    second.join(timeout=0.2)
+    assert not ran_concurrently
+
+    release.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+    assert ran_concurrently
+    assert session_id not in pool._session_locks
 
 
 def test_retain_only_current_session_drops_stale_ids_after_rotation(
