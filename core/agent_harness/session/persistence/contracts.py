@@ -49,6 +49,19 @@ CARRIED_MESSAGE_METADATA_KEY = "carried"
 # cover all kinds that produce conversational turns.
 CHAT_KINDS: frozenset[str] = frozenset({"chat", "cli_agent", "follow_up"})
 
+
+def has_stored_conversation_message(records: list[dict[str, Any]]) -> bool:
+    """Whether the stored records already hold a real conversation message.
+
+    Diagnostic system prompts are written as messages too; they must not make
+    ``flush()`` skip persisting the session's actual user and assistant turns.
+    """
+    return any(
+        record.get("type") == "message"
+        and (record.get("metadata") or {}).get("debug") != "system_prompt"
+        for record in records
+    )
+
 # A single JSONL entry carrying the goal and task-plan snapshots changed by a
 # durable goal control.  Restore treats it as an atomic pair.
 SESSION_GOAL_CONTROL_STATE_CUSTOM_TYPE = "session_goal_control_state"

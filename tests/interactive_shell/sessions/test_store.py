@@ -1058,3 +1058,26 @@ def test_a_multiline_numbered_request_keeps_its_own_words_as_the_title(tmp_path:
         results = SessionStore.load_recent()
 
     assert results[0]["conversation_title"] == "1. Investigate the outage Check the payment logs"
+
+
+def test_flush_persists_chat_messages_despite_a_stored_debug_system_prompt(
+    tmp_path: Path,
+) -> None:
+    from infrastructure.observability.trace.prompts import persist_turn_system_prompt
+
+    session = _make_session()
+    session.agent.messages = [("user", "hello"), ("assistant", "world")]
+    with _patch_dir(tmp_path):
+        SessionStore.open_session(session)
+        persist_turn_system_prompt(
+            session, phase="action_agent", system_prompt="diagnostic system prompt"
+        )
+        SessionStore.flush(session)
+        records = _read_lines(tmp_path / f"{session.session_id}.jsonl")
+
+    chat = [
+        (record["role"], record["content"])
+        for record in records
+        if record.get("type") == "message" and record.get("role") in ("user", "assistant")
+    ]
+    assert chat == [("user", "hello"), ("assistant", "world")]
