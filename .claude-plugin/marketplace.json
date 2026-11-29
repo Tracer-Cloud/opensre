@@ -1,0 +1,24 @@
+{
+  "name": "opensre",
+  "description": "OpenSRE agent skills marketplace for Claude Code",
+  "owner": {
+    "name": "Tracer Cloud"
+  },
+  "plugins": [
+    {
+      "name": "opensre",
+      "displayName": "OpenSRE",
+      "source": "./plugins/opensre",
+      "description": "Skills for installing OpenSRE, extending it with tools, connecting GitHub/GitLab/Jenkins, and investigating incidents.",
+      "category": "productivity",
+      "keywords": [
+        "opensre",
+        "sre",
+        "reliability",
+        "ci-cd",
+        "incidents",
+        "agent-skills"
+      ]
+    }
+  ]
+}

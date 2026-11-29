@@ -1,0 +1,20 @@
+{
+  "name": "opensre",
+  "interface": {
+    "displayName": "OpenSRE"
+  },
+  "plugins": [
+    {
+      "name": "opensre",
+      "source": {
+        "source": "local",
+        "path": "./plugins/opensre"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "opensre",
+  "version": "0.1.0",
+  "description": "Agent skills for OpenSRE: install the reliability agent, extend it with the plugin SDK, connect GitHub/GitLab/Jenkins, and investigate incidents from repo docs.",
+  "author": {
+    "name": "Tracer Cloud",
+    "url": "https://www.opensre.com"
+  },
+  "homepage": "https://www.opensre.com",
+  "repository": "https://github.com/Tracer-Cloud/opensre",
+  "license": "Apache-2.0",
+  "keywords": [
+    "opensre",
+    "sre",
+    "reliability",
+    "ci-cd",
+    "incidents",
+    "github",
+    "gitlab",
+    "jenkins",
+    "agent-skills"
+  ]
+}

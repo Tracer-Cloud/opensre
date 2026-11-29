@@ -87,6 +87,7 @@ For supported platforms and troubleshooting, see [Install locally](https://www.o
 - [Install and start opensre](#step-1-install-and-start-opensre)
 - [Why OpenSRE?](#why-opensre)
 - [Quick Start](#quick-start)
+- [Agent skills marketplace](#agent-skills-marketplace)
 - [Deployment](#deployment)
 - [How OpenSRE Works](#how-opensre-works)
 - [Integrations](#integrations)
@@ -168,6 +169,27 @@ opensre integrations setup
 opensre update
 opensre uninstall   # remove opensre and all local data
 ```
+
+---
+
+## Agent skills marketplace
+
+This repository ships an agent-agnostic plugin marketplace so coding agents can
+install OpenSRE skills (setup, plugin SDK, GitHub/GitLab/Jenkins, incident
+investigation). Primary catalog:
+[`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json).
+
+```sh
+# Codex
+codex plugin marketplace add Tracer-Cloud/opensre
+codex plugin add opensre@opensre
+
+# Claude Code
+claude plugin marketplace add Tracer-Cloud/opensre
+claude plugin install opensre@opensre
+```
+
+Details: [`plugins/opensre/README.md`](plugins/opensre/README.md).
 
 ---
 
