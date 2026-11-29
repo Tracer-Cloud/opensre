@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 
-from infrastructure.scheduling.scheduler.cron_expression import build_cron_trigger
+from infrastructure.scheduling.scheduler import cron_expression
+from infrastructure.scheduling.scheduler.cron_expression import build_cron_trigger, cap_cron_at_most_hourly
 from infrastructure.scheduling.scheduler.runner import compute_next_run
 from infrastructure.scheduling.scheduler.types import Provider, ScheduledTask, TaskKind
 
@@ -61,3 +63,17 @@ def test_the_stored_next_run_skips_the_weekend() -> None:
 
     # Assert: Monday, not Saturday
     assert next_run == "2026-10-12T08:00:00+00:00"
+
+
+def test_hourly_cron_stays_hourly_across_dst_fallback() -> None:
+    """Elapsed UTC time (not wall-clock delta) must be checked across DST fall-back."""
+    fixed_now = datetime(2026, 11, 1, 5, 0, tzinfo=UTC)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now if tz is None else fixed_now.astimezone(tz)
+
+    with patch.object(cron_expression, "datetime", FrozenDateTime):
+        assert cap_cron_at_most_hourly("0 * * * *", "America/New_York") == "0 * * * *"
+        assert cap_cron_at_most_hourly("*/30 * * * *", "America/New_York") == "30 * * * *"
