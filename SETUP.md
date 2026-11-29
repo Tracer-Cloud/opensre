@@ -56,6 +56,7 @@ Without Make (equivalent to `make install`):
 
 ```bash
 uv sync --frozen --extra dev
+uv run --no-sync python .github/ci/install_hooks.py
 uv run python -m infrastructure.analytics.install
 ```
 
@@ -116,6 +117,7 @@ Run equivalents from the repo root (same shell where `uv` is on `PATH`). Prefer 
 
 ```bash
 uv sync --frozen --extra dev
+uv run --no-sync python .github/ci/install_hooks.py
 uv run python -m infrastructure.analytics.install
 
 uv run ruff check config core gateway integrations infrastructure surfaces tools tests/
