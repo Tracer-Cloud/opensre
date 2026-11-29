@@ -44,6 +44,7 @@ def _patch_fake_session(
             )
             for t in tools_dicts
         ]
+        list_result.next_cursor = None
         session.list_tools = AsyncMock(return_value=list_result)
 
         async def _call_tool(name: str, args: dict) -> Any:
@@ -1037,3 +1038,68 @@ async def test_open_session_accepts_legacy_two_stream_transport(
     async with github_mcp_module._open_github_mcp_session(config) as session:
         assert session is opened[0]
         session.initialize.assert_awaited_once()
+
+
+def test_validate_github_mcp_config_reads_every_tool_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Required tools on page 2 must be seen before declaring the toolset insufficient."""
+    tools = _minimal_toolset_for_validation()
+    page1 = MagicMock(
+        tools=[mcp_types.Tool(name=t["name"], input_schema={}) for t in tools[:3]],
+        next_cursor="page-2",
+    )
+    page2 = MagicMock(
+        tools=[mcp_types.Tool(name=t["name"], input_schema={}) for t in tools[3:]],
+        next_cursor=None,
+    )
+    listed: list[Any] = []
+
+    @asynccontextmanager
+    async def _fake_open(config: Any):  # type: ignore[return]
+        session = MagicMock()
+        session.initialize = AsyncMock()
+
+        async def _list_tools(params: Any = None) -> Any:
+            listed.append(params)
+            return page1 if params is None else page2
+
+        session.list_tools = _list_tools
+
+        async def _call_tool(name: str, args: dict) -> Any:
+            if name == "get_me":
+                payload = {"is_error": False, "structured_content": {"login": "alice"}}
+            elif name == "list_repositories":
+                payload = {
+                    "is_error": False,
+                    "structured_content": [
+                        {"full_name": "org/one", "private": False, "fork": False}
+                    ],
+                }
+            else:
+                raise AssertionError(f"unexpected tool {name}")
+            return mcp_types.CallToolResult(
+                is_error=payload["is_error"],
+                content=[mcp_types.TextContent(type="text", text="")],
+                structured_content=payload["structured_content"],
+            )
+
+        session.call_tool = _call_tool
+        yield session
+
+    monkeypatch.setattr("integrations.github.mcp._open_github_mcp_session", _fake_open)
+    cfg = github_mcp_module.build_github_mcp_config(
+        {
+            "url": "https://api.githubcopilot.com/mcp/",
+            "mode": "streamable-http",
+            "auth_token": "ghp_test",
+            "toolsets": ["repos"],
+        }
+    )
+
+    result = github_mcp_module.validate_github_mcp_config(cfg)
+
+    assert result.ok is True
+    assert len(listed) == 2
+    assert listed[0] is None
+    assert listed[1].cursor == "page-2"
