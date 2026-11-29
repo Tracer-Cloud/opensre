@@ -17,7 +17,7 @@ delivery, and keep task metadata in the work-item store.
 
 ## Demo picker on launch
 
-Every interactive launch (`opensre`) asks which demo to run. The recommended option analyzes CI/CD performance on a real repository. Option B schedules a CI/CD reliability agent; see [CI/CD analytics demo](/cicd/cicd-analytics-demo). Escape skips onboarding; "Or type your own answer..." lets you submit a different request. Run `opensre --skip-onboarding` to open the shell without the startup picker. Type `/demo` to start it later.
+The first interactive launch (`opensre`) offers the onboarding picker (a returning launch usually skips it). The recommended option, **Keep my CI/CD healthy automatically (recommended)**, opens a follow-up where **Run continuously on this machine (recommended)** sets up local repair; **Run one repair in OpenSRE Cloud** schedules a single cloud repair. The other first-screen option, **Analyze a repo's CI performance**, produces a 30-day report; see [CI/CD analytics demo](/cicd/cicd-analytics-demo). **Skip for now** goes straight to the prompt. Escape skips onboarding, and the custom-answer row lets you type a different request. Run `opensre --skip-onboarding` to open the shell without the startup picker. Type `/demo` to start it later.
 
 ## Quick Start
 

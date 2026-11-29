@@ -125,7 +125,7 @@ Start with the **[CI/CD overview](docs/cicd/overview.mdx)**: analyze a repositor
 
 Contributors: start at [`main.py`](main.py) for the process entrypoint map.
 
-Run `opensre` to sign in and get started. The first launch activates the hosted model.
+Run `opensre` to sign in and get started. The first launch activates the hosted model. The interactive shell also needs GitHub connected: if it is not, choose **Open the dashboard to connect GitHub**, connect your own account or have a workspace admin connect one, then choose **I've connected GitHub, continue**. `opensre account status` reports the current session if sign-in comes back around.
 
 ```bash
 opensre
