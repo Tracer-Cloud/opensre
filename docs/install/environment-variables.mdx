@@ -24,7 +24,7 @@ Want credentials only from the environment, never on disk? Set
 | Variable | Default | Description |
 | --- | --- | --- |
 | `LLM_PROVIDER` | `anthropic` | Which LLM backend to use — see [LLM providers](/platform/llm-providers) |
-| `LLM_MAX_TOKENS` | `4096` | Max tokens for LLM responses |
+| `LLM_MAX_TOKENS` | `25000` | Max tokens for LLM responses; a provider's model capabilities can lower the effective value |
 | `OPENSRE_LLM_TRANSPORT` | `sdk` | `sdk` (native SDKs) or `litellm` |
 | `OPENSRE_LLM_NATIVE_STRUCTURED_OUTPUT` |  | Opt-in provider-native structured outputs (`1`/`true`) |
 

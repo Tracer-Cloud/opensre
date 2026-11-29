@@ -16,7 +16,7 @@ the application.
 
 | Routes | Caller | Authentication |
 | --- | --- | --- |
-| `POST /alerts` | Machines (alert sources, CI, schedulers) | Set `OPENSRE_ALERT_LISTENER_TOKEN` and send `Authorization: Bearer <token>`. If unset, only loopback callers are accepted. |
+| `POST /alerts` | Machines (alert sources, CI, schedulers) | Set `OPENSRE_GATEWAY_LISTENER_TOKEN` (or the legacy `OPENSRE_ALERT_LISTENER_TOKEN`) and send `Authorization: Bearer <token>`. When either token is set, bearer auth is required even on loopback; loopback without a token is allowed only when neither is set, subject to browser-origin and Host checks. |
 | `GET /`, `/health`, `/ok`, `/healthz`, `/readyz` | Health probes | None |
 
 ## Health
