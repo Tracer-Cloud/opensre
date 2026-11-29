@@ -191,3 +191,20 @@ class TestOnlyFilter:
         plan = resolve_delivery_plan(task, only=frozenset({(Provider.SLACK, "")}))
 
         assert "carrier_pigeon" in plan.error
+
+    def test_secondary_loop_channel_does_not_inherit_the_primary_chat_id(self) -> None:
+        """A Slack+Discord loop must let a retry address the Discord target alone."""
+        task = _task(
+            provider=Provider.SLACK,
+            chat_id="C12345",
+            params={LOOP_CHANNELS_PARAM: "slack,discord"},
+        )
+        keys = configured_target_keys(task)
+        assert (Provider.DISCORD, "") in keys
+
+        plan = resolve_delivery_plan(
+            task, only=frozenset(key for key in keys if key[0] == Provider.DISCORD)
+        )
+
+        assert [(t.provider, t.chat_id) for t in plan.targets] == [(Provider.DISCORD, "")]
+        assert not plan.error
