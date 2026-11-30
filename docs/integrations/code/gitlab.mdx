@@ -1,11 +1,11 @@
 ---
 title: "GitLab"
-description: "Connect GitLab so OpenSRE can read merge requests, commits, pipelines, and files"
+description: "Connect GitLab so OpenSRE can read merge requests, commits, pipelines, job logs, and files"
 ---
 
 ## Overview
 
-OpenSRE's GitLab integration gives the agent read access to your merge requests, commits, pipelines, and files, so it can answer questions about recent changes and failing pipelines.
+OpenSRE's GitLab integration gives the agent read access to your merge requests, commits, pipelines, job logs, and files. Use it to review recent changes or diagnose a failed CI job.
 
 ## Prerequisites
 
@@ -55,7 +55,7 @@ OpenSRE supports both **Personal Access Tokens** and **Project Access Tokens**. 
 2. Click **Add new token**.
 3. Give it a name (for example `opensre`) and set an expiry date.
 4. Select the following scopes:
-   - `read_api` — required for reading MRs, commits, pipelines, and files
+   - `read_api` — required for reading MRs, commits, pipelines, job logs, and files
    - `api` — required only if you enable MR write-back (posting findings as MR notes)
 5. Click **Create personal access token** and copy the value immediately — it is shown only once.
 
@@ -76,7 +76,8 @@ If your GitLab instance is self-hosted, make sure your OpenSRE server can reach 
 | --- | --- |
 | `list_gitlab_mrs` | MR title, description, author, reviewers, labels, diff stats |
 | `list_gitlab_commits` | Commit messages, authors, and changed files in a branch or MR |
-| `list_gitlab_pipelines` | Pipeline status, failed jobs, and job logs |
+| `list_gitlab_pipelines` | Recent pipelines and their status for a project |
+| `get_gitlab_job_log` | Console log for a specific CI job |
 | `get_gitlab_file` | File contents at a specific ref for diff analysis |
 
 ### Use GitLab tools in the interactive shell
@@ -94,6 +95,19 @@ Check recent changes and failed pipelines for https://gitlab.com/group/project.
 ```
 
 OpenSRE also checks recent conversation, `GITLAB_PROJECT_ID`, `GITLAB_REF`, `GITLAB_FILE_PATH`, and the current repository's GitLab origin remote when the current message does not contain a URL.
+
+### Read a CI job log
+
+Use a configured GitLab integration with a token that has `read_api` scope and access to the project. Include both identifiers in your request.
+
+- **Project ID (`project_id`)** — On the GitLab project overview, open **Actions** and select **Copy project ID**. You can also use the project's full path, such as `group/project`.
+- **Job ID (`job_id`)** — Open the pipeline in GitLab and select the job. In a job URL ending in `/-/jobs/456`, the job ID is `456`.
+
+Ask OpenSRE about the job in the interactive shell.
+
+```text
+Show me why GitLab job 456 in project 123 failed. Identify the failing step and quote the relevant error from the log.
+```
 
 ## Verify
 
