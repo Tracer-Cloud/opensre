@@ -569,8 +569,8 @@ def get_claim_run(claim: ExecutionClaim, db_path: Path | None = None) -> TaskRun
     """Read the specific attempt owned by a caller, including a reclaimed attempt."""
     with database.connection(db_path) as conn:
         row = conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM task_runs WHERE task_id = ? AND fire_time = ? "
-            "AND attempt = ?",
+            "SELECT {} FROM task_runs WHERE task_id = ? AND fire_time = ? "
+            "AND attempt = ?".format(_RUN_COLUMNS),
             (claim.task_id, claim.fire_time, claim.attempt),
         ).fetchone()
     return _row_to_task_run(row) if row is not None else None
@@ -590,7 +590,7 @@ def get_runs(task_id: str, limit: int = 20, db_path: Path | None = None) -> list
     """Return recent runs for a task, newest first."""
     with database.connection(db_path) as conn:
         cursor = conn.execute(
-            f"SELECT {_RUN_COLUMNS} "
+            "SELECT {} ".format(_RUN_COLUMNS)
             "FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT ?",
             (task_id, limit),
         )
@@ -603,7 +603,7 @@ def get_latest_runs(task_ids: Collection[str], db_path: Path | None = None) -> d
         return {}
     with database.connection(db_path) as conn:
         rows = conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM task_runs WHERE id IN ("
+            "SELECT {} FROM task_runs WHERE id IN (".format(_RUN_COLUMNS)
             "SELECT (SELECT id FROM task_runs WHERE task_id = requested.value "
             "ORDER BY started_at DESC, id DESC LIMIT 1) FROM json_each(?) AS requested)",
             (json.dumps(list(task_ids)),),
@@ -620,7 +620,7 @@ def get_group_runs(
         return []
     with database.connection(db_path) as conn:
         rows = conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM task_runs "
+            "SELECT {} FROM task_runs ".format(_RUN_COLUMNS)
             "WHERE task_id IN (SELECT value FROM json_each(?)) "
             "ORDER BY started_at DESC, id DESC LIMIT ?",
             (json.dumps(list(task_ids)), limit),
@@ -639,7 +639,7 @@ def get_recent_runs(
     with database.connection(db_path) as conn:
         for task_id in task_ids:
             rows = conn.execute(
-                f"SELECT {_RUN_COLUMNS} FROM task_runs WHERE task_id = ? "
+                "SELECT {} FROM task_runs WHERE task_id = ? ".format(_RUN_COLUMNS)
                 "ORDER BY started_at DESC, id DESC LIMIT ?",
                 (task_id, per_task),
             ).fetchall()
