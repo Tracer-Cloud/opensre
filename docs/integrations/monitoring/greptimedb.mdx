@@ -1,0 +1,155 @@
+---
+title: "GreptimeDB"
+description: "Connect GreptimeDB so OpenSRE can query logs, metrics, and traces"
+---
+
+## Overview
+
+Query logs, metrics, and traces stored in [GreptimeDB](https://greptime.com) from OpenSRE.
+
+OpenSRE talks to GreptimeDB's **HTTP API**: SQL through `POST /v1/sql` for logs and traces, and PromQL for metrics. Both the 0.x Prometheus-style routes and the 1.x `GET /v1/promql` form are supported, so the same tools work against either release.
+
+| Tool | What it does |
+| --- | --- |
+| `query_greptimedb_logs` | Search a log table by service, severity, keywords, or trace id over a time window |
+| `query_greptimedb_metrics` | Run a PromQL range query; returns each series plus a per-series last/min/max summary |
+| `query_greptimedb_traces` | Search spans by service, trace id, or span name; returns traces grouped with root span, duration, and error flag |
+| `list_greptimedb_tables` | List databases/tables, or describe one table's columns with TAG/TIMESTAMP/FIELD types |
+| `query_greptimedb_sql` | Run one read-only SQL statement (`SELECT`/`WITH`/`SHOW`/`DESCRIBE`/`EXPLAIN`); writes are refused |
+
+Log and span tables are read through the columns `DESCRIBE` reveals, so the default `logs` table, an OTLP-ingested table, or a custom pipeline's table all work without configuration beyond the table name. Start with `list_greptimedb_tables` when you do not know the names.
+
+## Prerequisites
+
+- A reachable GreptimeDB installation — its **host** as an HTTP endpoint (default port `4000`).
+- The **database** to query, and a **username** / **password** pair with read access. Every request is authenticated with HTTP Basic auth; there is no other auth method.
+
+## Setup
+
+### Option 1: Interactive CLI
+
+```bash
+opensre integrations setup greptimedb
+```
+
+Setup always asks for the same four values: host, database, username and password.
+
+### Option 2: Environment variables
+
+```bash
+export GREPTIMEDB_URL="http://greptimedb.internal:4000"
+export GREPTIMEDB_DATABASE="public"
+export GREPTIMEDB_USERNAME="greptime"
+export GREPTIMEDB_PASSWORD="<password>"
+```
+
+All four are required; the integration is not considered configured until they are present.
+
+The optional settings below (`GREPTIMEDB_LOGS_TABLE`, `GREPTIMEDB_TRACES_TABLE`, `GREPTIMEDB_TIMEOUT_SECONDS`, `GREPTIMEDB_MAX_RESULTS`) are read from the environment even after `opensre integrations setup greptimedb` has saved a store record: the wizard only stores the four connection fields, and a saved record wins only for the fields it holds. To change a table name, the row cap, or the timeout, change the variable — no need to re-run setup.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `GREPTIMEDB_URL` |  | Host as an HTTP endpoint, e.g. `http://greptimedb.internal:4000` |
+| `GREPTIMEDB_DATABASE` |  | Database to query (required) |
+| `GREPTIMEDB_USERNAME` / `GREPTIMEDB_PASSWORD` |  | Basic-auth credentials (both required) |
+| `GREPTIMEDB_LOGS_TABLE` | `logs` | Table `query_greptimedb_logs` reads; schema-qualified names are fine |
+| `GREPTIMEDB_TRACES_TABLE` | `opentelemetry_trace` | Table `query_greptimedb_traces` reads |
+| `GREPTIMEDB_TIMEOUT_SECONDS` | `10` | Per-request timeout |
+| `GREPTIMEDB_MAX_RESULTS` | `100` | Ceiling on rows/series per query (hard cap `200`) |
+| `GREPTIMEDB_INSTANCES` |  | JSON array of named instances (see [Multiple instances](#multiple-instances)) |
+
+### Multiple instances
+
+```bash
+export GREPTIMEDB_INSTANCES='[{"name":"prod","endpoint":"http://greptimedb-prod.internal:4000","database":"prod","username":"greptime","password":"..."},{"name":"staging","endpoint":"http://greptimedb-staging.internal:4000","database":"public","username":"greptime","password":"..."}]'
+```
+
+## Credentials
+
+- Use a database account with **read** access only; every OpenSRE tool is read-only.
+- Setup writes `GREPTIMEDB_PASSWORD` to the local credentials file (`~/.opensre/credentials.json`, or the OS keyring when available) **and** mirrors it into the project `.env` so a deploy can read it. Protect both files the same way you protect other secrets, and keep `.env` out of source control.
+
+## Tools
+
+### `query_greptimedb_logs`
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `service` |  | Exact service name (resolved from `service_name`/`service`/`app` columns) |
+| `severity` |  | `ERROR`, `WARN`, `INFO`… matched case-insensitively; `ERROR` also matches `FATAL`/`CRITICAL` |
+| `keywords` |  | Words the message must contain (all of them) |
+| `trace_id` |  | Follow one trace |
+| `table` |  | Another log table than `GREPTIMEDB_LOGS_TABLE` |
+| `time_range_minutes` |  | Default `60` |
+| `limit` |  | Default `50` |
+
+Returns `logs` (newest first), the `error_logs` subset, the column mapping it used, and a `truncation_note` when more rows matched than returned.
+
+### `query_greptimedb_metrics`
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `query` | ✓ | PromQL expression, e.g. `rate(http_requests_total[5m])` |
+| `time_range_minutes` |  | Default `60` |
+| `step_seconds` |  | Default `60` |
+| `limit` |  | Most recent points kept per series (default `100`) |
+
+Returns `series` (`{metric, values: [[epoch_seconds, value], …]}`) and a `summary` with `last`/`min`/`max` per series.
+
+### `query_greptimedb_traces`
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `service` |  | Exact service name filter |
+| `trace_id` |  | Follow one trace |
+| `span_name` |  | Substring match on the span/operation name |
+| `table` |  | Another spans table than `GREPTIMEDB_TRACES_TABLE` |
+| `time_range_minutes` |  | Default `60` |
+| `limit` |  | Max spans per trace and max traces (default `100`) |
+
+Returns `traces` — newest first — each with `root_span`, `service`, `start`, `duration_ms`, `span_count`, `error`, and its `spans` (`span_id`, `parent_span_id`, `name`, `start`, `duration_ms`, `status`). When the root span itself was not returned (for example under a `service` filter that only matched a downstream span), `root_observed` is `false` and `root_span`, `service` and `duration_ms` are `null` rather than guessed from the earliest child.
+
+### `list_greptimedb_tables`
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `schema` |  | Restrict the listing to one schema/database |
+| `table` |  | Describe this table instead of listing: columns with `data_type`, `semantic_type` (`TAG`/`TIMESTAMP`/`FIELD`), and `key` |
+| `include_system` |  | Also list GreptimeDB's internal schemas (`information_schema`, `greptime_private`) |
+| `limit` |  | Default `200` |
+
+### `query_greptimedb_sql`
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `sql` | ✓ | One read-only statement |
+| `limit` |  | Row cap applied when the statement has no `LIMIT` (default `100`) |
+
+Every statement is checked before it is sent: the first keyword must be `SELECT`, `WITH`, `SHOW`, `DESCRIBE`, or `EXPLAIN`; `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, `COPY`, `INTO`, … are refused wherever they appear (comments and string literals cannot hide them); and a statement may not carry a second statement after `;`. Timestamp-typed columns come back as ISO-8601. `SELECT`/`WITH` statements are fetched with one lookahead row past `limit`, so `truncated: true` means more rows *did* match (`truncation_exact: true`); `SHOW`/`DESCRIBE` are capped on the returned rows, where a full page only means more rows *may* exist.
+
+## Verify
+
+```bash
+opensre integrations verify greptimedb
+```
+
+The probe runs `SELECT 1` through `/v1/sql` with your credentials and database, so a pass means every tool will authenticate too. A `404` means `GREPTIMEDB_URL` is not the HTTP endpoint (check the port); a `401`/`403` means the username or password is wrong; `Database not found` means `GREPTIMEDB_DATABASE` is wrong.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `GreptimeDB configuration is incomplete` | Set `GREPTIMEDB_URL`, `GREPTIMEDB_DATABASE`, `GREPTIMEDB_USERNAME` and `GREPTIMEDB_PASSWORD`. |
+| `Provide both username and password` | Fill in both halves of the credential pair. |
+| `Could not describe log table … Table not found` | Set `GREPTIMEDB_LOGS_TABLE` (or pass `table`) to an existing table; `SHOW TABLES FROM <schema>` lists them. |
+| `… does not look like a log table: the table has no message column` | The table has no `message`/`content`-style column; it is probably a metric table. |
+| `Could not describe spans table … Table not found` | Set `GREPTIMEDB_TRACES_TABLE` (or pass `table`) to your spans table; newer releases keep it in the `traces` schema. |
+| `… does not look like a spans table: the table has no trace_id column` | The table is not spans; `list_greptimedb_tables` shows the right one. |
+| `The query matched no series in the window` | Check the metric name and labels; PromQL is case-sensitive. |
+| `The SQL keyword … writes or changes data; only reads run here` | The SQL tool is read-only by design; use a dedicated client for writes. |
+
+## Security
+
+- Use a read-only credential; the tools only ever run `SELECT`/`DESCRIBE`/`SHOW` and PromQL reads, and `query_greptimedb_sql` refuses writes before sending them.
+- Credentials and the endpoint are configuration-only: the model never sees or sets them.
+- Tool output — log lines, span names, SQL text and column names, server error text — goes through the output-masking policy (`OPENSRE_MASK_ENABLED`), which replaces identifiers such as hostnames, IPs, emails and service names with placeholders before the data reaches the model or the evidence catalog; failure envelopes and citations are masked too. Placeholders are stable for the whole investigation (one mapping per session), so the same host keeps `<HOSTNAME_0>` across logs, metrics and traces. Enable it when your logs carry identifiers you do not want sent to the model provider.

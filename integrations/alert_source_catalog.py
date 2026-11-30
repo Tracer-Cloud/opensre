@@ -57,6 +57,8 @@ _ROUTING_TABLE: dict[str, AlertSourceRouting] = {
     "opensearch": routing(("opensearch",), ("opensearch",)),
     "openobserve": routing(("openobserve",), ("openobserve",)),
     "betterstack": routing(("betterstack",), ("betterstack",)),
+    # GreptimeDB triggers reach the alert intake in Alertmanager webhook format.
+    "greptimedb": routing(("greptimedb",), ("greptimedb",)),
     "azure": routing(("azure", "azure_sql"), ("azure", "azure_sql")),
     "github": routing(("github",), ("github",)),
     "gitlab": routing(("gitlab",), ("gitlab",)),
@@ -113,6 +115,7 @@ _ALIASES_TABLE: dict[str, tuple[str, ...]] = {
     "opensearch": ("opensearch", "elasticsearch"),
     "openobserve": ("openobserve",),
     "betterstack": ("betterstack", "better stack"),
+    "greptimedb": ("greptimedb", "greptime"),
     "azure": ("azure",),
     "signoz": ("signoz",),
     "jenkins": ("jenkins",),

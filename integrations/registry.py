@@ -459,6 +459,14 @@ _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
         setup_order=53,
         verify_order=59,
     ),
+    IntegrationSpec(
+        service="greptimedb",
+        aliases=("greptime", "greptime db"),
+        has_verifier=True,
+        direct_effective=True,
+        setup_order=62,
+        verify_order=62,
+    ),
 )
 
 #: Specs contributed by out-of-tree packages through

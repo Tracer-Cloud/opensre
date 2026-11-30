@@ -44,6 +44,7 @@ from infrastructure.observability.trace.spans import (
     mark_span_outcome,
     tool_span,
 )
+from infrastructure.safety.masking.scope import masking_scope
 
 logger = logging.getLogger(__name__)
 _TOOL_LOGGER = logging.getLogger("tools")
@@ -471,15 +472,18 @@ class _ToolBatch:
             ) as observation,
             tool_span(tc.name, tool_call_id=tc.id) as span_attrs,
         ):
-            result = _execute_one_tool_call(
-                tc,
-                tool_map=self.tool_map,
-                tool_sources=self.tool_sources,
-                resolved_integrations=self.resolved_integrations,
-                runtime_resources=self.runtime_resources,
-                hooks=hooks,
-                span_attrs=span_attrs,
-            )
+            # Output masking is investigation-scoped: bind the session's
+            # placeholder map for exactly this call, on this thread.
+            with masking_scope(self.runtime_resources):
+                result = _execute_one_tool_call(
+                    tc,
+                    tool_map=self.tool_map,
+                    tool_sources=self.tool_sources,
+                    resolved_integrations=self.resolved_integrations,
+                    runtime_resources=self.runtime_resources,
+                    hooks=hooks,
+                    span_attrs=span_attrs,
+                )
             _trace_error_message(span_attrs, result)
             observation.update(
                 output=result.compat_payload(),

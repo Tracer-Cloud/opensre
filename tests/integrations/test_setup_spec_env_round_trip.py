@@ -39,6 +39,7 @@ from integrations.datadog.setup import DATADOG_SETUP
 from integrations.gitlab.setup import GITLAB_SETUP
 from integrations.google_docs import GOOGLE_DOCS_SETUP
 from integrations.grafana.setup import GRAFANA_SETUP
+from integrations.greptimedb.setup import GREPTIMEDB_SETUP
 from integrations.groundcover.setup import GROUNDCOVER_SETUP
 from integrations.helm.setup import HELM_SETUP
 from integrations.honeycomb.setup import HONEYCOMB_SETUP
@@ -130,6 +131,12 @@ _SUBMITTED: dict[str, dict[str, str]] = {
         "base_url": "https://cloud-eu.mongodb.com/api/atlas/v2",
     },
     "signoz": {"url": "https://signoz.example.com", "api_key": "signoz-api-key"},
+    "greptimedb": {
+        "endpoint": "http://greptimedb.internal:4000",
+        "database": "prod",
+        "username": "greptime",
+        "password": "greptime-pw",
+    },
     "jenkins": {
         "base_url": "https://jenkins.example.com",
         "username": "ci-bot",
@@ -316,6 +323,7 @@ _SPECS = [
     GITLAB_SETUP,
     GOOGLE_DOCS_SETUP,
     GROUNDCOVER_SETUP,
+    GREPTIMEDB_SETUP,
     HELM_SETUP,
     HONEYCOMB_SETUP,
     INCIDENT_IO_SETUP,

@@ -48,6 +48,7 @@ INTEGRATION_TOOL_PACKAGES: tuple[str, ...] = (
     "integrations.gitlab.tools",
     "integrations.google_docs.tools",
     "integrations.grafana.tools",
+    "integrations.greptimedb.tools",
     "integrations.groundcover.tools",
     "integrations.helm.tools",
     "integrations.honeycomb.tools",

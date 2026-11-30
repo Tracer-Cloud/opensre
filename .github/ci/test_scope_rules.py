@@ -121,6 +121,10 @@ RULES: tuple[PathRule, ...] = (
         ("tests/integrations/groundcover/", "tests/tools/test_groundcover_tools.py"),
     ),
     PathRule(
+        "integrations/greptimedb/",
+        ("tests/integrations/greptimedb/", "tests/tools/test_greptimedb_tools.py"),
+    ),
+    PathRule(
         "integrations/helm/",
         ("tests/integrations/helm/", "tests/tools/test_helm_tools.py"),
     ),

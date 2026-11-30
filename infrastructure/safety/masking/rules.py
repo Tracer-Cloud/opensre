@@ -92,6 +92,20 @@ class MaskingRules:
         self._counters[key] = index + 1
         return f"<{label}_{index}>"
 
+    def start_numbering_at(self, offset: int) -> None:
+        """Start every kind's numbering at *offset*; values already mapped keep their labels.
+
+        Used when an investigation's transcript was restored: labels below the
+        offset may already appear in replayed evidence, so they must never be
+        handed to a different value.
+        """
+        floor = max(int(offset), 0)
+        labels = {self._canonical_label(kind) for kind in self.policy.kinds}
+        labels.update(self._canonical_label(label) for label in self.policy.extra_patterns)
+        for label in labels:
+            key = label.lower()
+            self._counters[key] = max(self._counters.get(key, 0), floor)
+
     def _ensure_placeholder(self, kind: str, value: str) -> str:
         if value in self._reverse_map:
             return self._reverse_map[value]

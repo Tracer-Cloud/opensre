@@ -661,6 +661,33 @@ if TYPE_CHECKING:
     from config.constants.grafana import (
         GRAFANA_VERIFY_SSL_ENV as GRAFANA_VERIFY_SSL_ENV,
     )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_DATABASE_ENV as GREPTIMEDB_DATABASE_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_INSTANCES_ENV as GREPTIMEDB_INSTANCES_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_LOGS_TABLE_ENV as GREPTIMEDB_LOGS_TABLE_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_MAX_RESULTS_ENV as GREPTIMEDB_MAX_RESULTS_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_PASSWORD_ENV as GREPTIMEDB_PASSWORD_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_TIMEOUT_SECONDS_ENV as GREPTIMEDB_TIMEOUT_SECONDS_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_TRACES_TABLE_ENV as GREPTIMEDB_TRACES_TABLE_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_URL_ENV as GREPTIMEDB_URL_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_USERNAME_ENV as GREPTIMEDB_USERNAME_ENV,
+    )
     from config.constants.grok import (
         GROK_DEVICE_GRANT as GROK_DEVICE_GRANT,
     )

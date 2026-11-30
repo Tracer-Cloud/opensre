@@ -189,6 +189,7 @@ def load_env_integration_services() -> list[str]:
     add("sentry_mcp", _any_env("SENTRY_MCP_COMMAND", "SENTRY_MCP_URL", "SENTRY_MCP_AUTH_TOKEN"))
     add("mariadb", _all_env("MARIADB_HOST", "MARIADB_DATABASE"))
     add("opensearch", _env_is_set("OPENSEARCH_URL"))
+    add("greptimedb", _env_is_set("GREPTIMEDB_URL") or _env_is_set("GREPTIMEDB_INSTANCES"))
 
     return list(dict.fromkeys(services))
 

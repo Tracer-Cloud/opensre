@@ -91,6 +91,7 @@ from config.constants.grafana import (
     GRAFANA_READ_TOKEN_ENV,
     GRAFANA_VERIFY_SSL_ENV,
 )
+from config.constants.greptimedb import GREPTIMEDB_INSTANCES_ENV
 from config.constants.groundcover import (
     GROUNDCOVER_API_KEY_ENV,
     GROUNDCOVER_BACKEND_ID_ENV,
@@ -294,6 +295,8 @@ from integrations.github.mcp import classify as _classify_github
 from integrations.gitlab import DEFAULT_GITLAB_BASE_URL, build_gitlab_config
 from integrations.gitlab import classify as _classify_gitlab
 from integrations.grafana import classify as _classify_grafana
+from integrations.greptimedb import classify as _classify_greptimedb
+from integrations.greptimedb import greptimedb_config_from_env
 from integrations.groundcover import classify as _classify_groundcover
 from integrations.groundcover.config import GroundcoverIntegrationConfig
 from integrations.helm import classify as _classify_helm
@@ -549,6 +552,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "prefect": _classify_prefect,
     "railway": _classify_railway,
     "new_relic": _classify_new_relic,
+    "greptimedb": _classify_greptimedb,
 }
 
 
@@ -1866,6 +1870,22 @@ def load_env_integrations() -> list[dict[str, Any]]:
             )
     except Exception as exc:
         _report_env_loader_failure(exc, integration="signoz")
+
+    greptimedb_multi = _parse_instances_env(GREPTIMEDB_INSTANCES_ENV, "greptimedb")
+    if greptimedb_multi is not None:
+        integrations.append(greptimedb_multi)
+    else:
+        try:
+            greptimedb_config = greptimedb_config_from_env()
+            if greptimedb_config is not None and greptimedb_config.is_configured:
+                integrations.append(
+                    _active_env_record(
+                        "greptimedb",
+                        greptimedb_config.model_dump(exclude={"integration_id"}),
+                    )
+                )
+        except Exception as exc:
+            _report_env_loader_failure(exc, integration="greptimedb")
 
     try:
         jenkins_config = jenkins_config_from_env()

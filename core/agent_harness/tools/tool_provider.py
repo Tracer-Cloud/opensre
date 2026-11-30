@@ -24,6 +24,7 @@ from core.agent_harness.tools.tool_context import (
     ActionToolScope,
 )
 from core.tool import LiveToolCatalog, RegisteredTool, SideEffectLevel
+from infrastructure.safety.masking.scope import MASKING_STATE_RESOURCE_KEY, masking_state_for
 
 # Fail-closed: unattended ticks may only use tools that cannot mutate the
 # machine or an external system. Morning-report weather/news is pre-fetched
@@ -179,8 +180,16 @@ class DefaultToolProvider:
 
     def tool_resources(self) -> dict[str, Any]:
         if self._tool_scope is None:
-            return {}
-        resources = {ACTION_TOOL_CONTEXT_RESOURCE_KEY: self._tool_scope}
+            # No action scope (headless/gateway runs): still share the session's
+            # output-masking map so every tool result in the investigation keeps
+            # stable placeholders.
+            if self._session is None:
+                return {}
+            return {MASKING_STATE_RESOURCE_KEY: masking_state_for(self._session)}
+        resources = {
+            ACTION_TOOL_CONTEXT_RESOURCE_KEY: self._tool_scope,
+            MASKING_STATE_RESOURCE_KEY: masking_state_for(self._session),
+        }
         if self._live_catalog is not None:
             self._live_catalog.bind(resources)
         return resources

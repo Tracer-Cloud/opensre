@@ -471,6 +471,12 @@ def _setup_signoz() -> None:
     _run_spec_setup(SIGNOZ_SETUP)
 
 
+def _setup_greptimedb() -> None:
+    from integrations.greptimedb.setup import GREPTIMEDB_SETUP
+
+    _run_spec_setup(GREPTIMEDB_SETUP)
+
+
 def _setup_jenkins() -> None:
     from integrations.jenkins.setup import JENKINS_SETUP
 
@@ -546,6 +552,7 @@ _HANDLERS: dict[str, Any] = {
     "mysql": _setup_mysql,
     "redis": _setup_redis,
     "signoz": _setup_signoz,
+    "greptimedb": _setup_greptimedb,
     "jenkins": _setup_jenkins,
     "tempo": _setup_tempo,
     "pagerduty": _setup_pagerduty,

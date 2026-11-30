@@ -1,0 +1,255 @@
+"""SQL construction for the GreptimeDB tools: quoting and log-column resolution."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from integrations.greptimedb.sql_builder import (
+    ColumnInfo,
+    UnsupportedFilter,
+    build_logs_query,
+    build_traces_query,
+    describe_records_to_columns,
+    parse_qualified_name,
+    quote_identifier,
+    quote_qualified_name,
+    quote_string,
+    resolve_log_columns,
+    resolve_trace_columns,
+    severity_values,
+    utc_timestamp,
+)
+
+_START = datetime(2026, 11, 29, 14, 0, tzinfo=UTC)
+
+
+def test_identifiers_and_strings_are_quoted() -> None:
+    assert quote_identifier("time") == '"time"'
+    assert quote_identifier('we"ird') == '"we""ird"'
+    assert quote_string("it's") == "'it''s'"
+    assert quote_string(500) == "'500'"
+    with pytest.raises(ValueError):
+        quote_identifier("  ")
+    with pytest.raises(ValueError):
+        quote_identifier("bad\x00name")
+
+
+def test_qualified_names_are_parsed_and_each_part_quoted() -> None:
+    assert quote_qualified_name("logs") == '"logs"'
+    assert quote_qualified_name("logs.logs") == '"logs"."logs"'
+    assert quote_qualified_name("greptime.public.app_logs") == '"greptime"."public"."app_logs"'
+    assert quote_qualified_name('"logs".app_logs') == '"logs"."app_logs"'
+    assert (
+        quote_qualified_name('"my schema"."odd ""table"" name"')
+        == '"my schema"."odd ""table"" name"'
+    )
+    assert parse_qualified_name("a.b.c") == [("a", False), ("b", False), ("c", False)]
+    assert parse_qualified_name('"a b"') == [("a b", True)]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "   ",
+        "a.b.c.d",
+        ".logs",
+        "logs.",
+        "a..b",
+        'logs"; DROP TABLE x; --',
+        '"unbalanced',
+        'pre"quoted"',
+        "logs; DROP TABLE logs",
+        "logs) UNION SELECT 1 --",
+        "logs app",  # whitespace inside a part
+        "lo`gs",
+        "lo'gs",
+        "(logs)",
+        "logs--x",
+    ],
+)
+def test_malformed_table_names_are_refused_before_any_request(name: str) -> None:
+    with pytest.raises(ValueError):
+        quote_qualified_name(name)
+
+
+def test_describe_rows_become_columns_with_semantic_types() -> None:
+    columns = describe_records_to_columns(
+        [
+            {
+                "Column": "time",
+                "Type": "TimestampNanosecond",
+                "Key": "PRI",
+                "Null": "NO",
+                "Default": "",
+                "Semantic Type": "TIMESTAMP",
+            },
+            {
+                "Column": "message",
+                "Type": "String",
+                "Key": "",
+                "Null": "YES",
+                "Default": "",
+                "Semantic Type": "FIELD",
+            },
+            {"Column": "", "Type": "String"},
+        ]
+    )
+    assert columns == [
+        ColumnInfo("time", "TimestampNanosecond", "TIMESTAMP"),
+        ColumnInfo("message", "String", "FIELD"),
+    ]
+
+
+def test_resolve_log_columns_prefers_semantic_types_then_conventional_names() -> None:
+    columns = [
+        ColumnInfo("greptime_timestamp", "TimestampMillisecond", "TIMESTAMP"),
+        ColumnInfo("severity_text", "String", "TAG"),
+        ColumnInfo("service.name", "String", "TAG"),
+        ColumnInfo("content", "String", "FIELD"),
+        ColumnInfo("trace_id", "String", "TAG"),
+        ColumnInfo("host_name", "String", "TAG"),
+    ]
+    resolved = resolve_log_columns(columns)
+    assert resolved.time == "greptime_timestamp"
+    assert resolved.message == "content"
+    assert resolved.severity == "severity_text"
+    assert resolved.service == "service.name"
+    assert resolved.trace_id == "trace_id"
+    assert resolved.host == "host_name"
+    assert set(resolved.named) == {
+        "greptime_timestamp",
+        "content",
+        "severity_text",
+        "service.name",
+        "trace_id",
+        "host_name",
+    }
+
+
+def test_resolve_log_columns_falls_back_to_the_first_string_field_for_the_message() -> None:
+    columns = [
+        ColumnInfo("ts", "TimestampSecond", ""),
+        ColumnInfo("instance", "String", "TAG"),
+        ColumnInfo("line", "String", ""),
+        ColumnInfo("value", "Float64", "FIELD"),
+    ]
+    assert resolve_log_columns(columns).message == "line"
+
+
+def test_resolve_log_columns_refuses_tables_it_cannot_read_as_logs() -> None:
+    with pytest.raises(ValueError, match="no timestamp column"):
+        resolve_log_columns([ColumnInfo("message", "String", "FIELD")])
+    with pytest.raises(ValueError, match="no message column"):
+        resolve_log_columns(
+            [
+                ColumnInfo("ts", "TimestampSecond", "TIMESTAMP"),
+                ColumnInfo("value", "Float64", "FIELD"),
+            ]
+        )
+
+
+def test_build_logs_query_applies_every_filter_newest_first() -> None:
+    columns = resolve_log_columns(
+        [
+            ColumnInfo("time", "TimestampNanosecond", "TIMESTAMP"),
+            ColumnInfo("message", "String", "FIELD"),
+            ColumnInfo("severity", "String", "TAG"),
+            ColumnInfo("service_name", "String", "TAG"),
+            ColumnInfo("trace_id", "String", "TAG"),
+        ]
+    )
+    statement = build_logs_query(
+        "logs",
+        columns,
+        start=_START,
+        service="checkout",
+        severity="ERROR",
+        keywords=["timeout", "db"],
+        trace_id="abc",
+        limit=10,
+    )
+    assert statement == (
+        'SELECT * FROM "logs" WHERE "time" >= \'2026-11-29 14:00:00\' '
+        "AND lower(\"severity\") IN ('error', 'err', 'fatal', 'critical', 'crit') "
+        "AND \"service_name\" = 'checkout' "
+        "AND \"trace_id\" = 'abc' "
+        "AND (lower(\"message\") LIKE lower('%timeout%') AND lower(\"message\") LIKE lower('%db%')) "
+        'ORDER BY "time" DESC LIMIT 10'
+    )
+
+
+@pytest.mark.parametrize(
+    ("severity", "expected"),
+    [
+        ("ERROR", ("error", "err", "fatal", "critical", "crit")),
+        ("Warning", ("warn", "warning")),
+        ("verbose", ("verbose",)),
+    ],
+)
+def test_severity_values(severity: str, expected: tuple[str, ...]) -> None:
+    assert severity_values(severity) == expected
+
+
+def test_utc_timestamp_normalizes_timezones() -> None:
+    assert utc_timestamp(datetime(2026, 11, 29, 16, 0, tzinfo=UTC)) == "2026-11-29 16:00:00"
+    assert utc_timestamp(_START) == "2026-11-29 14:00:00"
+
+
+def test_build_logs_query_with_no_optional_columns_only_filters_by_time() -> None:
+    columns = resolve_log_columns(
+        [ColumnInfo("ts", "TimestampSecond", "TIMESTAMP"), ColumnInfo("msg", "String", "FIELD")]
+    )
+    statement = build_logs_query("public.raw", columns, start=_START, keywords=["x"], limit=0)
+    assert statement == (
+        'SELECT * FROM "public"."raw" WHERE "ts" >= \'2026-11-29 14:00:00\' '
+        'AND (lower("msg") LIKE lower(\'%x%\')) ORDER BY "ts" DESC LIMIT 1'
+    )
+
+
+@pytest.mark.parametrize(
+    ("column_role", "kwargs"),
+    [
+        ("service", {"service": "checkout"}),
+        ("severity", {"severity": "ERROR"}),
+        ("trace_id", {"trace_id": "abc"}),
+    ],
+)
+def test_build_logs_query_refuses_filters_the_table_cannot_express(
+    column_role: str, kwargs: dict[str, Any]
+) -> None:
+    columns = resolve_log_columns(
+        [ColumnInfo("ts", "TimestampSecond", "TIMESTAMP"), ColumnInfo("msg", "String", "FIELD")]
+    )
+    # No statement is built: the search is never silently broadened, and the
+    # message names the filter and the way out.
+    with pytest.raises(UnsupportedFilter, match=column_role) as caught:
+        build_logs_query("public.raw", columns, start=_START, **kwargs)
+    assert "query_greptimedb_sql" in str(caught.value)
+    assert isinstance(caught.value, ValueError)
+
+
+def test_build_traces_query_refuses_filters_the_table_cannot_express() -> None:
+    columns = resolve_trace_columns(
+        [ColumnInfo("ts", "TimestampSecond", "TIMESTAMP"), ColumnInfo("trace_id", "String", "TAG")]
+    )
+    with pytest.raises(UnsupportedFilter, match="service"):
+        build_traces_query("spans", columns, start=_START, service="checkout")
+    with pytest.raises(UnsupportedFilter, match="span_name"):
+        build_traces_query("spans", columns, start=_START, span_name="GET")
+
+
+def test_resolve_trace_columns_recognizes_the_native_otlp_status_column() -> None:
+    columns = [
+        ColumnInfo("start_time", "TimestampNanosecond", "TIMESTAMP"),
+        ColumnInfo("trace_id", "String", "TAG"),
+        ColumnInfo("span_id", "String", "TAG"),
+        ColumnInfo("service_name", "String", "TAG"),
+        ColumnInfo("span_name", "String", "TAG"),
+        ColumnInfo("duration_nano", "UInt64", "FIELD"),
+        ColumnInfo("span_status_code", "String", "TAG"),
+    ]
+    assert resolve_trace_columns(columns).status == "span_status_code"

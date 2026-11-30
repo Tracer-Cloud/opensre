@@ -477,6 +477,15 @@ Mirror conversation history and memory to a user-owned object store. Details: [R
 | `DD_API_KEY` |  | Datadog API key |
 | `DD_APP_KEY` |  | Datadog application key |
 | `DD_SITE` | `datadoghq.com` | Datadog site (us/eu) |
+| `GREPTIMEDB_URL` |  | GreptimeDB host as an HTTP endpoint (default port 4000) |
+| `GREPTIMEDB_DATABASE` |  | Database to query (required) |
+| `GREPTIMEDB_USERNAME` |  | Basic-auth username (required) |
+| `GREPTIMEDB_PASSWORD` |  | Basic-auth password (required) |
+| `GREPTIMEDB_LOGS_TABLE` | `logs` | Log table read by `query_greptimedb_logs` |
+| `GREPTIMEDB_TRACES_TABLE` | `opentelemetry_trace` | Spans table read by `query_greptimedb_traces` |
+| `GREPTIMEDB_TIMEOUT_SECONDS` | `10` | Per-request timeout |
+| `GREPTIMEDB_MAX_RESULTS` | `100` | Row/series ceiling per query (hard cap 200) |
+| `GREPTIMEDB_INSTANCES` |  | JSON array of named instances |
 | `GROUNDCOVER_API_KEY` |  | groundcover read-only service-account token (alias: `GROUNDCOVER_MCP_TOKEN`) |
 | `GROUNDCOVER_MCP_URL` | `https://mcp.groundcover.com/api/mcp` | groundcover MCP endpoint |
 | `GROUNDCOVER_TENANT_UUID` |  | Tenant UUID (multi-workspace accounts) |

@@ -123,6 +123,7 @@
               "integrations/monitoring/datadog",
               "integrations/monitoring/grafana",
               "integrations/monitoring/grafana_annotations",
+              "integrations/monitoring/greptimedb",
               "integrations/monitoring/groundcover",
               "integrations/monitoring/honeycomb",
               "integrations/monitoring/new_relic",
@@ -759,6 +760,10 @@
     {
       "source": "/signoz",
       "destination": "/integrations/monitoring/signoz"
+    },
+    {
+      "source": "/greptimedb",
+      "destination": "/integrations/monitoring/greptimedb"
     },
     {
       "source": "/smtp",
