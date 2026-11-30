@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Any
+
+import httpx
 
 from core.domain.types.tools import ToolSurface
 from core.tool import SideEffectLevel
 from core.tool_framework import tool
-from core.tool_framework.utils import code_host_unavailable_payload
+from core.tool_framework.utils import (
+    code_host_unavailable_payload,
+    tool_access_denied,
+    tool_missing_data,
+    tool_transport_failure,
+)
 from infrastructure.safety.secret_redaction import redact_text
 from integrations.gitlab.client import get_gitlab_job_trace
 from integrations.gitlab.tools.gitlab_commits_tool import (
@@ -58,9 +66,27 @@ def get_gitlab_job_log(
             empty_value="",
         )
 
-    result = get_gitlab_job_trace(
-        config=config,
-        project_id=project_id,
-        job_id=job_id,
-    )
+    try:
+        result = get_gitlab_job_trace(
+            config=config,
+            project_id=project_id,
+            job_id=job_id,
+        )
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        message = f"GitLab returned HTTP {status} while fetching the job log."
+
+        if status == HTTPStatus.NOT_FOUND:
+            return tool_missing_data("gitlab", message, log="")
+        if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+            return tool_access_denied("gitlab", message, log="")
+        return tool_transport_failure("gitlab", message, log="")
+
+    except httpx.RequestError:
+        return tool_transport_failure(
+            "gitlab",
+            "Could not complete the GitLab job log request.",
+            log="",
+        )
+
     return {"source": "gitlab", "available": True, "log": redact_text(result)}
