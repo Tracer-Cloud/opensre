@@ -84,6 +84,8 @@ def get_eks_deployment_status(
         dep = apps_v1.read_namespaced_deployment(name=deployment_name, namespace=namespace)
         spec = dep.spec
         status = dep.status
+        if status is None:
+            raise ValueError("Deployment response is missing status")
         conditions = [
             {"type": c.type, "status": c.status, "reason": c.reason, "message": c.message}
             for c in (status.conditions or [])

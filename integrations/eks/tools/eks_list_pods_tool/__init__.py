@@ -105,25 +105,34 @@ def list_eks_pods(
         )
 
         pods = []
+        failing = []
+        crashing = []
         for pod in pod_list.items:
+            meta = pod.metadata
+            status = pod.status
+            spec = pod.spec
+            if meta is None or status is None or spec is None:
+                raise ValueError("Pod response is missing metadata, status, or spec")
             containers = []
-            for cs in pod.status.container_statuses or []:
+            container_statuses = status.container_statuses or []
+            for cs in container_statuses:
                 state = {}
-                if cs.state.running:
-                    state = {"running": True, "started_at": str(cs.state.running.started_at)}
-                elif cs.state.waiting:
-                    state = {
-                        "waiting": True,
-                        "reason": cs.state.waiting.reason,
-                        "message": cs.state.waiting.message,
-                    }
-                elif cs.state.terminated:
-                    state = {
-                        "terminated": True,
-                        "exit_code": cs.state.terminated.exit_code,
-                        "reason": cs.state.terminated.reason,
-                        "message": cs.state.terminated.message,
-                    }
+                if (container_state := cs.state) is not None:
+                    if running := container_state.running:
+                        state = {"running": True, "started_at": str(running.started_at)}
+                    elif waiting := container_state.waiting:
+                        state = {
+                            "waiting": True,
+                            "reason": waiting.reason,
+                            "message": waiting.message,
+                        }
+                    elif terminated := container_state.terminated:
+                        state = {
+                            "terminated": True,
+                            "exit_code": terminated.exit_code,
+                            "reason": terminated.reason,
+                            "message": terminated.message,
+                        }
                 containers.append(
                     {
                         "name": cs.name,
@@ -134,22 +143,22 @@ def list_eks_pods(
                 )
             conditions = [
                 {"type": c.type, "status": c.status, "reason": c.reason, "message": c.message}
-                for c in (pod.status.conditions or [])
+                for c in (status.conditions or [])
             ]
-            pods.append(
-                {
-                    "name": pod.metadata.name,
-                    "namespace": pod.metadata.namespace,
-                    "phase": pod.status.phase,
-                    "node_name": pod.spec.node_name,
-                    "containers": containers,
-                    "conditions": conditions,
-                    "start_time": str(pod.status.start_time),
-                }
-            )
-
-        failing = [p for p in pods if p["phase"] not in ("Running", "Succeeded")]
-        crashing = [p for p in pods if any(c["restart_count"] > 3 for c in p["containers"])]
+            entry = {
+                "name": meta.name,
+                "namespace": meta.namespace,
+                "phase": status.phase,
+                "node_name": spec.node_name,
+                "containers": containers,
+                "conditions": conditions,
+                "start_time": str(status.start_time),
+            }
+            pods.append(entry)
+            if status.phase not in ("Running", "Succeeded"):
+                failing.append(entry)
+            if any(cs.restart_count > 3 for cs in container_statuses):
+                crashing.append(entry)
         return {
             "source": "eks",
             "available": True,

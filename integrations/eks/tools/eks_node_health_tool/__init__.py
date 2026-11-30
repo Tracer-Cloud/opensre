@@ -84,13 +84,17 @@ def get_eks_node_health(
         nodes = core_v1.list_node()
         node_health = []
         for node in nodes.items:
-            conditions = {c.type: c.status for c in (node.status.conditions or [])}
-            capacity = node.status.capacity or {}
-            allocatable = node.status.allocatable or {}
-            addresses = {a.type: a.address for a in (node.status.addresses or [])}
+            meta = node.metadata
+            status = node.status
+            if meta is None or status is None:
+                raise ValueError("Node response is missing metadata or status")
+            conditions = {c.type: c.status for c in (status.conditions or [])}
+            capacity = status.capacity or {}
+            allocatable = status.allocatable or {}
+            addresses = {a.type: a.address for a in (status.addresses or [])}
             node_health.append(
                 {
-                    "name": node.metadata.name,
+                    "name": meta.name,
                     "internal_ip": addresses.get("InternalIP"),
                     "ready": conditions.get("Ready"),
                     "memory_pressure": conditions.get("MemoryPressure"),
@@ -100,9 +104,7 @@ def get_eks_node_health(
                     "capacity_memory": capacity.get("memory"),
                     "allocatable_cpu": allocatable.get("cpu"),
                     "allocatable_memory": allocatable.get("memory"),
-                    "instance_type": node.metadata.labels.get("node.kubernetes.io/instance-type")
-                    if node.metadata.labels
-                    else None,
+                    "instance_type": (meta.labels or {}).get("node.kubernetes.io/instance-type"),
                 }
             )
         not_ready = sum(1 for n in node_health if n["ready"] != "True")
