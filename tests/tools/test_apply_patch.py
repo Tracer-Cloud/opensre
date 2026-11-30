@@ -335,14 +335,14 @@ def test_new_content_that_cannot_be_written_touches_no_file(
     _write(tmp_path, "b.py", "b = 1\n")
     _write(tmp_path, "gone.py", "g = 1\n")
     before = _tree(tmp_path)
-    real_open = os.open
+    real_open = open
 
-    def open_until_b(path: Any, flags: int, mode: int = 0o777) -> int:
+    def open_until_b(path: Any, *args: Any, **kwargs: Any) -> Any:
         if Path(path).name.startswith(".b.py."):
             raise OSError("no space left on device")
-        return real_open(path, flags, mode)
+        return real_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(patching.os, "open", open_until_b)
+    monkeypatch.setattr(patching, "open", open_until_b, raising=False)
 
     # Act
     result = apply_patch(input=_patch(*_THREE_FILE_PATCH))

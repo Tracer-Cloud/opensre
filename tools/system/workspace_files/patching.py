@@ -171,10 +171,8 @@ def _staged(changes: Sequence[FileChange]) -> dict[Path, Path]:
             target.parent.mkdir(parents=True, exist_ok=True)
             beside = _beside(target, "new")
             staged[target] = beside
-            # Created under the process umask, like any file the user makes.
-            with os.fdopen(
-                os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "wb"
-            ) as out:
+            # Exclusive create under the process umask, like any file the user makes.
+            with open(beside, "xb") as out:
                 out.write(change.content)
             mode = change.mode if change.before is None else stat.S_IMODE(target.stat().st_mode)
             if mode is not None:
