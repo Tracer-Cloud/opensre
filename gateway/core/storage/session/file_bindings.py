@@ -84,12 +84,13 @@ class FileBindingStore:
         key = str(path)
         if self._adopter is None or key in self._adoption_checked:
             return
-        self._adoption_checked.add(key)
         if path.is_file():
+            self._adoption_checked.add(key)
             return
         rows = self._adopter(path)
         if rows:
             self._insert_missing(path, rows)
+        self._adoption_checked.add(key)
 
     def close(self) -> None:
         """No connection to release; present so backends are interchangeable."""

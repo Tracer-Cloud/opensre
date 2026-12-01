@@ -204,6 +204,34 @@ def test_legacy_sqlite_bindings_are_adopted_once(
     assert resolved == "legacy-session"
 
 
+def test_legacy_binding_adoption_retries_after_transient_failure(tmp_path: Path) -> None:
+    attempts = 0
+
+    def adopt(_path: Path) -> list[dict[str, object]]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OSError("temporary legacy-store failure")
+        return [
+            {
+                "platform": "slack",
+                "chat_id": "C1",
+                "principal_id": "",
+                "actor_id": "",
+                "session_id": "legacy-session",
+                "updated_at": 1.0,
+            }
+        ]
+
+    store = FileBindingStore(tmp_path / "bindings.json", adopter=adopt)
+
+    with pytest.raises(OSError, match="temporary legacy-store failure"):
+        _ = store.path
+
+    assert store.get_session_id(platform="slack", chat_id="C1") == "legacy-session"
+    assert attempts == 2
+
+
 def test_a_damaged_bindings_file_is_never_silently_replaced(tmp_path: Path) -> None:
     """Treating an unreadable index as empty would drop every conversation."""
     # Arrange: a file that exists but cannot be parsed.
