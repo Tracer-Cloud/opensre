@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -230,6 +231,70 @@ def test_legacy_binding_adoption_retries_after_transient_failure(tmp_path: Path)
 
     assert store.get_session_id(platform="slack", chat_id="C1") == "legacy-session"
     assert attempts == 2
+
+
+def test_legacy_file_adoption_serializes_actor_claims(tmp_path: Path) -> None:
+    adoption_started = threading.Event()
+    finish_adoption = threading.Event()
+    path = tmp_path / "bindings.json"
+
+    def adopt_legacy(_path: Path) -> list[dict[str, object]]:
+        adoption_started.set()
+        finish_adoption.wait(timeout=2)
+        return [
+            {
+                "platform": "slack",
+                "chat_id": "T1:C1:100.1",
+                "principal_id": "",
+                "actor_id": "",
+                "session_id": "legacy-session",
+                "updated_at": 1.0,
+            }
+        ]
+
+    store = FileBindingStore(path, adopter=adopt_legacy)
+    importer = threading.Thread(target=lambda: store.path)
+    importer.start()
+    assert adoption_started.wait(timeout=2)
+
+    claimed: list[str | None] = []
+    claim_started = threading.Event()
+    claim_finished = threading.Event()
+
+    def claim_for_alice() -> None:
+        claim_started.set()
+        claimed.append(
+            store.adopt_unscoped_binding(
+                platform="slack",
+                chat_id="T1:C1:100.1",
+                principal=Principal.org("org-1"),
+                actor="U_ALICE",
+            )
+        )
+        claim_finished.set()
+
+    claimant = threading.Thread(target=claim_for_alice)
+    claimant.start()
+    assert claim_started.wait(timeout=2)
+    try:
+        assert not claim_finished.wait(timeout=0.05)
+    finally:
+        finish_adoption.set()
+
+    importer.join(timeout=2)
+    claimant.join(timeout=2)
+    assert not importer.is_alive()
+    assert not claimant.is_alive()
+    assert claimed == ["legacy-session"]
+    assert (
+        store.adopt_unscoped_binding(
+            platform="slack",
+            chat_id="T1:C1:100.1",
+            principal=Principal.org("org-1"),
+            actor="U_BOB",
+        )
+        is None
+    )
 
 
 def test_a_damaged_bindings_file_is_never_silently_replaced(tmp_path: Path) -> None:

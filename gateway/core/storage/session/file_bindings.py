@@ -82,15 +82,18 @@ class FileBindingStore:
         the one its turns use once an organization is bound.
         """
         key = str(path)
-        if self._adopter is None or key in self._adoption_checked:
+        if self._adopter is None:
             return
-        if path.is_file():
+        with self._locked(path):
+            if key in self._adoption_checked:
+                return
+            if path.is_file():
+                self._adoption_checked.add(key)
+                return
+            rows = self._adopter(path)
+            if rows:
+                self._insert_missing_unlocked(path, rows)
             self._adoption_checked.add(key)
-            return
-        rows = self._adopter(path)
-        if rows:
-            self._insert_missing(path, rows)
-        self._adoption_checked.add(key)
 
     def close(self) -> None:
         """No connection to release; present so backends are interchangeable."""
@@ -284,26 +287,29 @@ class FileBindingStore:
         if not rows:
             return 0
         with self._locked(path):
-            data = self._load(path)
-            existing = {
-                (
-                    r.get("platform"),
-                    r.get("chat_id"),
-                    r.get("principal_id", ""),
-                    r.get("actor_id", ""),
-                )
-                for r in data.get("bindings", [])
-                if isinstance(r, dict)
-            }
-            added = [
-                r
-                for r in rows
-                if (r["platform"], r["chat_id"], r["principal_id"], r["actor_id"]) not in existing
-            ]
-            if not added:
-                return 0
-            self._write(path, {"version": _VERSION, "bindings": [*data["bindings"], *added]})
-            return len(added)
+            return self._insert_missing_unlocked(path, rows)
+
+    def _insert_missing_unlocked(self, path: Path, rows: list[dict[str, Any]]) -> int:
+        data = self._load(path)
+        existing = {
+            (
+                r.get("platform"),
+                r.get("chat_id"),
+                r.get("principal_id", ""),
+                r.get("actor_id", ""),
+            )
+            for r in data.get("bindings", [])
+            if isinstance(r, dict)
+        }
+        added = [
+            r
+            for r in rows
+            if (r["platform"], r["chat_id"], r["principal_id"], r["actor_id"]) not in existing
+        ]
+        if not added:
+            return 0
+        self._write(path, {"version": _VERSION, "bindings": [*data["bindings"], *added]})
+        return len(added)
 
 
 __all__ = ["BindingStoreLockTimeout", "FileBindingStore", "UnreadableBindingsError"]
