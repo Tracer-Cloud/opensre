@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import shlex
+import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -793,6 +794,11 @@ def _slash_tokens(stripped: str) -> tuple[str, list[str]]:
     return parts[0], parts[1:]
 
 
+def _direct_tool_call_id(tool_name: str) -> str:
+    """Give each explicit shell or slash action a distinct persisted call id."""
+    return f"direct_{tool_name}_{uuid.uuid4().hex}"
+
+
 def _literal_slash_tool_call(message: str, agent_tools: list[Any]) -> ToolCall | None:
     """Deterministic ``slash_invoke`` for input the user typed as a literal ``/command``.
 
@@ -822,7 +828,7 @@ def _literal_slash_tool_call(message: str, agent_tools: list[Any]) -> ToolCall |
     else:
         command, args = _slash_tokens(stripped)
     return ToolCall(
-        id="direct_slash_0",
+        id=_direct_tool_call_id("slash"),
         name="slash_invoke",
         input={"command": command, "args": args},
     )
@@ -873,7 +879,7 @@ def _build_action_agent(
         llm: Any = _StaticToolCallLLM(
             [
                 ToolCall(
-                    id="direct_shell_0",
+                    id=_direct_tool_call_id("shell"),
                     name="shell_run",
                     input={"command": bang_command},
                 )
