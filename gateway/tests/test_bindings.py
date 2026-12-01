@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -238,6 +240,20 @@ def test_legacy_file_adoption_serializes_actor_claims(tmp_path: Path) -> None:
     finish_adoption = threading.Event()
     path = tmp_path / "bindings.json"
 
+    class TrackingStore(FileBindingStore):
+        claim_lock_attempted = threading.Event()
+        claim_lock_acquired = threading.Event()
+
+        @contextmanager
+        def _locked(self, lock_path: Path) -> Iterator[None]:
+            is_claimant = threading.current_thread().name == "claimant"
+            if is_claimant:
+                self.claim_lock_attempted.set()
+            with super()._locked(lock_path):
+                if is_claimant:
+                    self.claim_lock_acquired.set()
+                yield
+
     def adopt_legacy(_path: Path) -> list[dict[str, object]]:
         adoption_started.set()
         finish_adoption.wait(timeout=2)
@@ -252,17 +268,13 @@ def test_legacy_file_adoption_serializes_actor_claims(tmp_path: Path) -> None:
             }
         ]
 
-    store = FileBindingStore(path, adopter=adopt_legacy)
+    store = TrackingStore(path, adopter=adopt_legacy)
     importer = threading.Thread(target=lambda: store.path)
     importer.start()
     assert adoption_started.wait(timeout=2)
 
     claimed: list[str | None] = []
-    claim_started = threading.Event()
-    claim_finished = threading.Event()
-
     def claim_for_alice() -> None:
-        claim_started.set()
         claimed.append(
             store.adopt_unscoped_binding(
                 platform="slack",
@@ -271,13 +283,12 @@ def test_legacy_file_adoption_serializes_actor_claims(tmp_path: Path) -> None:
                 actor="U_ALICE",
             )
         )
-        claim_finished.set()
 
-    claimant = threading.Thread(target=claim_for_alice)
+    claimant = threading.Thread(target=claim_for_alice, name="claimant")
     claimant.start()
-    assert claim_started.wait(timeout=2)
     try:
-        assert not claim_finished.wait(timeout=0.05)
+        assert store.claim_lock_attempted.wait(timeout=2)
+        assert not store.claim_lock_acquired.wait(timeout=0.05)
     finally:
         finish_adoption.set()
 
