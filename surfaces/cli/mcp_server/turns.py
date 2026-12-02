@@ -49,9 +49,18 @@ class McpTurnRunner:
         extra_allowed_tools: tuple[str, ...] = (),
         tool_event_observer: ToolEventObserver | None = None,
         cancel_event: HostCancelEvent | None = None,
+        read_only: bool = False,
     ) -> AskOutcome:
-        """Run one turn, waiting for any earlier turn to finish first."""
-        allowed = tuple(dict.fromkeys((*self._authority.allowed_tools, *extra_allowed_tools)))
+        """Run one turn, waiting for any earlier turn to finish first.
+
+        A ``read_only`` turn gets no approval authority at all, whatever the
+        server was started with, so a tool advertised as read-only cannot run
+        a gated step.
+        """
+        bypass = self._authority.bypass_approvals and not read_only
+        allowed: tuple[str, ...] = ()
+        if not read_only and not bypass:
+            allowed = tuple(dict.fromkeys((*self._authority.allowed_tools, *extra_allowed_tools)))
         with self._lock:
             if cancel_event is not None and cancel_event.is_set():
                 return AskOutcome(
@@ -59,8 +68,8 @@ class McpTurnRunner:
                 )
             return run_ask(
                 prompt,
-                allowed_tools=() if self._authority.bypass_approvals else allowed,
-                bypass_approvals=self._authority.bypass_approvals,
+                allowed_tools=allowed,
+                bypass_approvals=bypass,
                 tool_event_observer=tool_event_observer,
                 resume_session_id=session_id,
                 ephemeral=False,

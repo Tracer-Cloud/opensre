@@ -52,7 +52,7 @@ which PRs in acme have failing CI right now?
 | `diagnose_ci_failure` | Reads the failing jobs' logs, says whether the code or CI itself caused the failure, cites the log lines, and proposes a fix | `target` (required): a run URL, a pull request (URL or `owner/repo#number`), or a branch (`owner/repo@branch`) | No |
 | `analyze_ci_reliability` | Failure rate, CI-caused versus code-caused failures, developer hours lost, and red time on the default branch | `repository` (required, `owner/repo`), `days` (optional, 1–365, default `30`) | No |
 | `find_failing_ci` | Every pull request and branch whose CI is failing, with the failing checks | `owner` (optional: an owner or `owner/repo`; default: everything your GitHub connection can see) | No |
-| `ask` | Any CI/CD or incident question, or a reply to a question OpenSRE asked | `prompt` (required), `session_id` (optional) | Only with server-wide approvals, see below |
+| `ask` | Any CI/CD or incident question, or a reply to a question OpenSRE asked | `prompt` (required), `session_id` (optional) | Only what the server's flags allow, see below |
 | `fix_failing_ci` | Fixes failing checks and pushes the fix: to the pull request's branch, or to a new repair branch for a branch target. Never force-pushes | `target` (required), `instructions` (optional) | Yes. Only offered with `--allow-ci-fixes` |
 
 Each result ends with an OpenSRE session id. To follow up, or to answer a question OpenSRE asked instead of finishing, call `ask` with that `session_id`.
@@ -63,10 +63,12 @@ The server runs without anyone at an OpenSRE prompt, so it follows the same fail
 
 | Flag | Effect |
 | --- | --- |
-| *(none)* | Read-only. The four read tools work; `fix_failing_ci` is not offered |
+| *(none)* | Read-only. Every tool works; `ask` stops at any gated step and `fix_failing_ci` is not offered |
 | `--allow-ci-fixes` | Offers `fix_failing_ci`. Each call to it may run the CI fix tool (`fix_github_pr_ci`) and nothing else that is gated |
-| `--allowed-tool TOOL` | Allows `TOOL` in every call, including `ask`. Repeat for more tools |
-| `--dangerously-bypass-approvals` | Allows every gated tool in every call. Use only in a sandbox |
+| `--allowed-tool TOOL` | Allows `TOOL` in `ask` and `fix_failing_ci` calls. Repeat for more tools |
+| `--dangerously-bypass-approvals` | Allows every gated tool in `ask` and `fix_failing_ci` calls. Use only in a sandbox |
+
+`diagnose_ci_failure`, `analyze_ci_reliability` and `find_failing_ci` never get these approvals: they stay read-only whatever flags the server has, so a client can safely auto-approve them.
 
 For example, to let your agent push CI fixes:
 
@@ -90,4 +92,6 @@ Your MCP client still asks you before it calls a tool, according to its own sett
 | The client shows no `opensre` tools | Run `opensre mcp serve` in a terminal: it should print `OpenSRE MCP server ready on stdio.` and wait. If the command is not found, use its full path in the client config. |
 | `No API key is set` or a sign-in error | Run `opensre account login`, or `opensre login` for your own model provider. |
 | `The OpenSRE MCP server is not authorized to run: …` | The task needed a gated tool. Restart the server with the flag the message names, or use `fix_failing_ci` with `--allow-ci-fixes` for CI fixes. |
+| `This tool is read-only, so OpenSRE stopped before running: …` | A read tool's task needed a gated step. Use `fix_failing_ci` for CI fixes, or `ask` on a server started with the flag the message names. |
+| `OpenSRE hit an unexpected error` | The details are on the server's stderr, which your MCP client usually keeps in its MCP log. |
 | `fix_failing_ci` is missing | Start the server with `--allow-ci-fixes`, then reconnect the client. |

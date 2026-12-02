@@ -1,10 +1,10 @@
 """OpenSRE as an MCP server: CI/CD reliability tools for coding agents.
 
 Every tool runs one headless OpenSRE agent turn (see :mod:`.turns`) and returns
-the agent's answer as text. The read tools carry ``readOnlyHint``; they can only
-run tools the operator authorized when starting the server, so a read tool
-whose task needs a gated step returns an error that names it. ``fix_failing_ci``
-exists only when the server was started with ``--allow-ci-fixes``.
+the agent's answer as text. The read tools carry ``readOnlyHint`` and run with
+no approval authority, whatever the server was started with, so a gated step
+ends the call with an error that names it. ``ask`` gets the server's authority;
+``fix_failing_ci`` exists only with ``--allow-ci-fixes``.
 """
 
 from __future__ import annotations
@@ -89,8 +89,14 @@ def _progress_observer(ctx: Context) -> ToolEventObserver:
     return observe
 
 
-def render_outcome(outcome: AskOutcome, *, authority: McpServerAuthority) -> str:
-    """Return the tool result text, or raise ``ToolError`` for a failed turn."""
+def render_outcome(
+    outcome: AskOutcome, *, authority: McpServerAuthority, read_only: bool = False
+) -> str:
+    """Return the tool result text, or raise ``ToolError`` for a failed turn.
+
+    Raw exception text never reaches the client: it stays in the server log
+    and exception capture, and the client gets a generic message.
+    """
     if outcome.status is AskStatus.SUCCESS:
         text = outcome.response
         if outcome.session_id:
@@ -108,6 +114,12 @@ def render_outcome(outcome: AskOutcome, *, authority: McpServerAuthority) -> str
     if outcome.status is AskStatus.APPROVAL_DENIED:
         tools = ", ".join(outcome.denied_tools)
         flags = " ".join(f"--allowed-tool {tool}" for tool in outcome.denied_tools)
+        if read_only:
+            raise ToolError(
+                f"This tool is read-only, so OpenSRE stopped before running: {tools}. "
+                "Use fix_failing_ci to push CI fixes, or `ask` on a server started "
+                f"with `opensre mcp serve {flags}`."
+            )
         hint = (
             f"The OpenSRE MCP server is not authorized to run: {tools}. "
             f"To allow it, restart the server with `opensre mcp serve {flags}`."
@@ -117,6 +129,12 @@ def render_outcome(outcome: AskOutcome, *, authority: McpServerAuthority) -> str
         raise ToolError(hint)
     if outcome.status is AskStatus.CANCELLED:
         raise ToolError(outcome.response or "The OpenSRE run was cancelled.")
+    if outcome.error and outcome.error.internal:
+        logger.error("[mcp-server] OpenSRE run failed: %s", outcome.error.message)
+        raise ToolError(
+            "OpenSRE hit an unexpected error and did not complete the request. "
+            "Details are in the OpenSRE MCP server's log (its stderr)."
+        )
     message = outcome.error.message if outcome.error else "The OpenSRE run did not complete."
     if outcome.error and outcome.error.suggestion:
         message += f"\nSuggestion: {outcome.error.suggestion}"
@@ -130,6 +148,7 @@ async def _run_turn(
     *,
     session_id: str | None = None,
     extra_allowed_tools: tuple[str, ...] = (),
+    read_only: bool = False,
 ) -> str:
     cancel_event = HostCancelEvent()
     run = partial(
@@ -139,6 +158,7 @@ async def _run_turn(
         extra_allowed_tools=extra_allowed_tools,
         tool_event_observer=_progress_observer(ctx),
         cancel_event=cancel_event,
+        read_only=read_only,
     )
     try:
         # Abandoning lets a client cancellation return at once; the event then
@@ -147,7 +167,7 @@ async def _run_turn(
     except anyio.get_cancelled_exc_class():
         cancel_event.set()
         raise
-    return render_outcome(outcome, authority=runner.authority)
+    return render_outcome(outcome, authority=runner.authority, read_only=read_only)
 
 
 def build_server(authority: McpServerAuthority) -> MCPServer:
@@ -162,7 +182,9 @@ def build_server(authority: McpServerAuthority) -> MCPServer:
         failures (flaky tests, infrastructure, configuration), cites the log
         lines, and proposes a concrete fix. Read only.
         """
-        return await _run_turn(runner, ctx, prompts.diagnose_ci_failure_prompt(target))
+        return await _run_turn(
+            runner, ctx, prompts.diagnose_ci_failure_prompt(target), read_only=True
+        )
 
     async def analyze_ci_reliability(
         repository: Annotated[
@@ -184,7 +206,12 @@ def build_server(authority: McpServerAuthority) -> MCPServer:
         hours lost, and time the default branch stayed red, with the changes
         that would help most. Read only.
         """
-        return await _run_turn(runner, ctx, prompts.analyze_ci_reliability_prompt(repository, days))
+        return await _run_turn(
+            runner,
+            ctx,
+            prompts.analyze_ci_reliability_prompt(repository, days),
+            read_only=True,
+        )
 
     async def find_failing_ci(
         ctx: Context,
@@ -199,7 +226,7 @@ def build_server(authority: McpServerAuthority) -> MCPServer:
         ] = None,
     ) -> str:
         """List pull requests and branches whose CI is currently failing. Read only."""
-        return await _run_turn(runner, ctx, prompts.find_failing_ci_prompt(owner))
+        return await _run_turn(runner, ctx, prompts.find_failing_ci_prompt(owner), read_only=True)
 
     async def ask(
         prompt: Annotated[str, Field(min_length=1, description="The request, in plain language.")],

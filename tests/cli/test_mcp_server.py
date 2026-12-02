@@ -194,3 +194,51 @@ def test_cancelling_a_call_stops_its_turn_on_the_worker_thread(
 
     assert stopped.wait(timeout=10)
     assert signal.getsignal(signal.SIGINT) is handlers_before
+
+
+def test_read_tools_stay_read_only_even_when_the_server_bypasses_approvals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decisions: list[bool] = []
+
+    def run_turn(_prompt: str, hooks: ToolExecutionHooks, **_kwargs: Any) -> TurnResult:
+        assert hooks.before_tool_call is not None
+        decision = hooks.before_tool_call(_gated_request("jira_create_issue"))
+        decisions.append(bool(decision and decision.approved))
+        return _turn()
+
+    _fake_turn(monkeypatch, run_turn)
+    authority = McpServerAuthority(bypass_approvals=True)
+
+    for tool, arguments in (
+        ("diagnose_ci_failure", {"target": "acme/api#7"}),
+        ("analyze_ci_reliability", {"repository": "acme/api"}),
+        ("find_failing_ci", {}),
+    ):
+        result = _call(authority, tool, arguments)
+        assert result.is_error
+        assert "read-only" in result.content[0].text
+    assert decisions == [False, False, False]
+
+    # `ask` is the tool that carries the server's authority.
+    asked = _call(authority, "ask", {"prompt": "file a ticket"})
+    assert decisions[-1] is True
+    assert not asked.is_error
+
+
+def test_unexpected_errors_are_redacted_before_reaching_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run_turn(_prompt: str, _hooks: ToolExecutionHooks, **_kwargs: Any) -> TurnResult:
+        raise RuntimeError("provider said: sk-internal-detail at https://internal.example")
+
+    _fake_turn(monkeypatch, run_turn)
+    monkeypatch.setattr("surfaces.cli.telemetry.report_exception", lambda *_a, **_k: None)
+
+    result = _call(McpServerAuthority(), "ask", {"prompt": "hello"})
+
+    assert result.is_error
+    text = result.content[0].text
+    assert "unexpected error" in text
+    assert "sk-internal-detail" not in text
+    assert "internal.example" not in text
