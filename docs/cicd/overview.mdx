@@ -71,6 +71,16 @@ set up an agent that improves CI/CD reliability for Tracer-Cloud/opensre
 | [Reliability agent](/cicd/ci-repair-agent#the-reliability-agent) | The last 7 days, every weekday morning | A report in the shell inbox | Your machine, as a scheduled loop |
 | [Repair loop](/cicd/ci-repair-agent#the-repair-loop) | One PR's failing checks | Up to three repair pushes within ten minutes | Your machine, or the hosted gateway |
 
+## From your coding agent
+
+`opensre mcp serve` makes diagnosis, reliability analysis, the health scan and (opt-in) fixes available as MCP tools in Claude Code, Cursor and other MCP clients:
+
+```bash
+claude mcp add opensre -- opensre mcp serve
+```
+
+See [Use OpenSRE from your coding agent](/cicd/mcp-server).
+
 ## From a script or a CI job
 
 `opensre ask` runs one turn and exits. The read-only tasks, analysis and the

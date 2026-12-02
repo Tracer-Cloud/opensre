@@ -20,7 +20,15 @@ class AskSignal(BaseException):
 
 @contextmanager
 def ask_signal_scope(cancel_event: threading.Event | None = None) -> Iterator[None]:
-    """Map process termination signals to ``AskSignal`` within one CLI scope."""
+    """Map process termination signals to ``AskSignal`` within one CLI scope.
+
+    Python only installs signal handlers from the main thread. A turn running on
+    a worker thread (for example an MCP tool call) leaves the process's handlers
+    alone and is cancelled through ``cancel_event`` by its host instead.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
     event = cancel_event or threading.Event()
     previous: dict[signal.Signals, Any] = {}
 

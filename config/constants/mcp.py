@@ -28,3 +28,12 @@ MCP_ECS_ALLOW_SENSITIVE_DATA_ENV: Final[str] = "ALLOW_SENSITIVE_DATA"
 #: HTTP headers Datadog's managed MCP server accepts for key-based auth.
 MCP_DATADOG_API_KEY_HEADER: Final[str] = "DD_API_KEY"
 MCP_DATADOG_APP_KEY_HEADER: Final[str] = "DD_APPLICATION_KEY"
+
+#: Name OpenSRE's own MCP server reports to clients (``opensre mcp serve``).
+OPENSRE_MCP_SERVER_NAME: Final[str] = "opensre"
+#: Agent tool the MCP ``fix_failing_ci`` tool authorizes, only when the server
+#: was started with ``--allow-ci-fixes``.
+OPENSRE_MCP_CI_FIX_TOOL: Final[str] = "fix_github_pr_ci"
+#: Bounds on the history window ``analyze_ci_reliability`` accepts.
+OPENSRE_MCP_CI_DAYS_DEFAULT: Final[int] = 30
+OPENSRE_MCP_CI_DAYS_MAX: Final[int] = 365

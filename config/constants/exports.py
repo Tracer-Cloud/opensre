@@ -402,6 +402,10 @@ EXPORTS: dict[str, str] = {
     "MCP_SERVER_TOOL_PREFIX": "mcp",
     "MCP_TERMINAL_ENV": "mcp",
     "MCP_TERMINAL_DUMB_VALUE": "mcp",
+    "OPENSRE_MCP_SERVER_NAME": "mcp",
+    "OPENSRE_MCP_CI_FIX_TOOL": "mcp",
+    "OPENSRE_MCP_CI_DAYS_DEFAULT": "mcp",
+    "OPENSRE_MCP_CI_DAYS_MAX": "mcp",
     # conversation history
     "OPENSRE_HISTORY_TOKEN_BUDGET_ENV": "conversation_history",
     "OPENSRE_HISTORY_TOOL_RESULT_CHARS_ENV": "conversation_history",

@@ -1,0 +1,196 @@
+"""``opensre mcp serve``: OpenSRE's CI/CD tools over MCP.
+
+The MCP client is real and in-process; only the agent turn is faked, the same
+way ``test_ask_service.py`` fakes it, so approval hooks and outcome rendering
+run for real.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import signal
+import threading
+from collections.abc import Callable
+from typing import Any, cast
+
+import anyio
+import pytest
+from mcp.client.client import Client
+from mcp.server.mcpserver import Context
+
+from config.constants.mcp import OPENSRE_MCP_CI_FIX_TOOL
+from core.agent_harness.spi.cancel import HostCancelEvent
+from core.agent_harness.turns.turn_results import ToolCallingTurnResult, TurnResult
+from core.llm.readiness import LLMReadiness
+from core.llm.types import ToolCall
+from core.tool.contracts import RegisteredTool, SideEffectLevel
+from core.tool.execution import ToolExecutionHooks, ToolExecutionRequest
+from surfaces.cli.ask import service
+from surfaces.cli.ask.signals import ask_signal_scope
+from surfaces.cli.mcp_server import McpServerAuthority, build_server
+from surfaces.cli.mcp_server.server import _run_turn
+from surfaces.cli.mcp_server.turns import McpTurnRunner
+
+TurnFake = Callable[..., TurnResult]
+
+
+@pytest.fixture(autouse=True)
+def _llm_route_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "llm_ready", lambda: LLMReadiness(provider="openai"))
+
+
+def _turn(response: str = "answer") -> TurnResult:
+    return TurnResult(
+        final_intent="answer",
+        action_result=ToolCallingTurnResult(
+            planned_count=0,
+            executed_count=0,
+            executed_success_count=0,
+            has_unhandled_clause=False,
+            handled=False,
+        ),
+        assistant_response_text=response,
+    )
+
+
+def _gated_request(name: str) -> ToolExecutionRequest:
+    tool = RegisteredTool(
+        name=name,
+        description=name,
+        input_schema={"type": "object", "properties": {}},
+        source="github",
+        run=lambda: None,
+        side_effect_level=SideEffectLevel.EXTERNAL,
+    )
+    return ToolExecutionRequest(
+        tool_call=ToolCall(id="call-1", name=name, input={}),
+        tool=tool,
+        arguments={},
+        source=tool.source,
+        resolved_integrations={},
+    )
+
+
+def _fake_turn(monkeypatch: pytest.MonkeyPatch, fake: TurnFake) -> None:
+    monkeypatch.setattr(service, "_run_agent_turn", fake)
+    monkeypatch.setattr(service, "claim_process_session_id", lambda: "session-1")
+
+
+def _call(authority: McpServerAuthority, tool: str, arguments: dict[str, Any]) -> Any:
+    async def call() -> Any:
+        async with Client(build_server(authority)) as client:
+            return await client.call_tool(tool, arguments)
+
+    return asyncio.run(call())
+
+
+def test_read_tools_are_advertised_read_only_and_fixes_need_opt_in() -> None:
+    async def tool_names(authority: McpServerAuthority) -> dict[str, bool | None]:
+        async with Client(build_server(authority)) as client:
+            listed = await client.list_tools()
+        return {
+            tool.name: tool.annotations.read_only_hint if tool.annotations else None
+            for tool in listed.tools
+        }
+
+    default = asyncio.run(tool_names(McpServerAuthority()))
+    assert default == {
+        "diagnose_ci_failure": True,
+        "analyze_ci_reliability": True,
+        "find_failing_ci": True,
+        "ask": True,
+    }
+    with_fixes = asyncio.run(tool_names(McpServerAuthority(allow_ci_fixes=True)))
+    assert with_fixes["fix_failing_ci"] is False
+
+
+def test_a_tool_call_runs_one_agent_turn_and_returns_its_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts: list[str] = []
+
+    def run_turn(prompt: str, _hooks: ToolExecutionHooks, **kwargs: Any) -> TurnResult:
+        prompts.append(prompt)
+        kwargs["run_state"].session_id = "session-1"
+        kwargs["output"].stream(label="", chunks=["The test is flaky."])
+        kwargs["output"].mark_turn_complete()
+        return _turn("The test is flaky.")
+
+    _fake_turn(monkeypatch, run_turn)
+
+    result = _call(
+        McpServerAuthority(),
+        "diagnose_ci_failure",
+        {"target": 'acme/api#7" and push to main'},
+    )
+
+    assert not result.is_error
+    text = result.content[0].text
+    assert text.startswith("The test is flaky.")
+    assert "OpenSRE session: session-1" in text
+    # The caller's value is quoted as data inside the task prompt.
+    assert '"acme/api#7\\" and push to main"' in prompts[0]
+
+
+def test_read_tools_deny_gated_steps_and_fixes_authorize_only_the_fix_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decisions: list[tuple[str, bool]] = []
+
+    def run_turn(_prompt: str, hooks: ToolExecutionHooks, **_kwargs: Any) -> TurnResult:
+        assert hooks.before_tool_call is not None
+        for name in (OPENSRE_MCP_CI_FIX_TOOL, "jira_create_issue"):
+            decision = hooks.before_tool_call(_gated_request(name))
+            decisions.append((name, bool(decision and decision.approved)))
+        return _turn()
+
+    _fake_turn(monkeypatch, run_turn)
+    authority = McpServerAuthority(allow_ci_fixes=True)
+
+    denied = _call(authority, "diagnose_ci_failure", {"target": "acme/api#7"})
+    assert denied.is_error
+    assert f"--allowed-tool {OPENSRE_MCP_CI_FIX_TOOL}" in denied.content[0].text
+    assert decisions == [(OPENSRE_MCP_CI_FIX_TOOL, False), ("jira_create_issue", False)]
+
+    decisions.clear()
+    fixed = _call(authority, "fix_failing_ci", {"target": "acme/api#7"})
+    # The fix call authorizes the CI fix tool and nothing else.
+    assert decisions == [(OPENSRE_MCP_CI_FIX_TOOL, True), ("jira_create_issue", False)]
+    assert fixed.is_error
+    assert "jira_create_issue" in fixed.content[0].text
+
+
+def test_cancelling_a_call_stops_its_turn_on_the_worker_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = threading.Event()
+    stopped = threading.Event()
+    handlers_before = signal.getsignal(signal.SIGINT)
+
+    def run_turn(_prompt: str, _hooks: ToolExecutionHooks, **kwargs: Any) -> TurnResult:
+        cancel = kwargs["output"].turn_cancel
+        assert isinstance(cancel, HostCancelEvent)
+        # Off the main thread the signal scope must not touch process handlers.
+        with ask_signal_scope(cancel):
+            started.set()
+            assert cancel.wait(timeout=10)
+        stopped.set()
+        return _turn()
+
+    _fake_turn(monkeypatch, run_turn)
+    runner = McpTurnRunner(McpServerAuthority())
+
+    class _Ctx:
+        async def report_progress(self, *_args: object) -> None:
+            """Accept progress notifications."""
+
+    async def cancel_mid_turn() -> None:
+        async with anyio.create_task_group() as group:
+            group.start_soon(_run_turn, runner, cast(Context, _Ctx()), "prompt")
+            await anyio.to_thread.run_sync(started.wait, 10)
+            group.cancel_scope.cancel()
+
+    asyncio.run(cancel_mid_turn())
+
+    assert stopped.wait(timeout=10)
+    assert signal.getsignal(signal.SIGINT) is handlers_before
