@@ -83,6 +83,7 @@ Your MCP client still asks you before it calls a tool, according to its own sett
 - **Calls take minutes.** A diagnosis reads logs and tests hypotheses; a fix waits for the new checks. If your client times out tool calls, raise its limit (Claude Code: set `MCP_TOOL_TIMEOUT`, in milliseconds). Progress notifications report which step OpenSRE is on.
 - **One investigation at a time.** Calls made while one is running wait for it to finish.
 - **Cancelling** a call in the client stops the investigation at its next step. A push that already happened is not undone.
+- **Logs go to stderr.** Debug output (`--debug` or `TRACER_VERBOSE=1`) and errors are written to the server's stderr, which MCP clients keep as the server's log; stdout carries only MCP messages.
 - **Sessions are saved** like `opensre ask` sessions, so you can continue one later with `opensre ask --resume <session-id>`.
 
 ## Troubleshooting

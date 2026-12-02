@@ -53,7 +53,13 @@ def serve_command(
                 param_hint="--allowed-tool",
             )
 
-    from surfaces.cli.mcp_server import McpServerAuthority, build_server
+    from surfaces.cli.mcp_server import (
+        McpServerAuthority,
+        build_server,
+        route_diagnostics_to_stderr,
+    )
+
+    route_diagnostics_to_stderr()
 
     server = build_server(
         McpServerAuthority(

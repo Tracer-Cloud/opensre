@@ -18,6 +18,7 @@ import pytest
 from mcp.client.client import Client
 from mcp.server.mcpserver import Context
 
+from config.constants.analytics import ANALYTICS_DISABLED_ENV
 from config.constants.mcp import OPENSRE_MCP_CI_FIX_TOOL
 from core.agent_harness.spi.cancel import HostCancelEvent
 from core.agent_harness.turns.turn_results import ToolCallingTurnResult, TurnResult
@@ -242,3 +243,63 @@ def test_unexpected_errors_are_redacted_before_reaching_the_client(
     assert "unexpected error" in text
     assert "sk-internal-detail" not in text
     assert "internal.example" not in text
+
+
+def test_serve_keeps_debug_output_off_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from infrastructure.observability import debug_print, set_debug_printer
+    from surfaces.cli.mcp_server import route_diagnostics_to_stderr
+    from surfaces.shared.terminal.output import environment
+
+    monkeypatch.setenv("TRACER_VERBOSE", "1")
+    monkeypatch.setattr(environment, "get_output_format", lambda: "text")
+    # The CLI installs a printer that writes debug output to stdout.
+    set_debug_printer(environment.debug_print)
+    try:
+        route_diagnostics_to_stderr()
+        debug_print("custom LLM endpoint resolved")
+    finally:
+        set_debug_printer(environment.debug_print)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "DEBUG: custom LLM endpoint resolved" in captured.err
+
+
+def test_opensre_mcp_serve_speaks_clean_json_rpc_over_stdio_with_debug_on(tmp_path) -> None:
+    """The real CLI process, with debug output on, keeps stdout to MCP frames only."""
+    import os
+    import sys
+    from pathlib import Path
+
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    repo_root = Path(__file__).resolve().parents[2]
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+        "TRACER_VERBOSE": "1",
+        ANALYTICS_DISABLED_ENV: "1",
+        "OPENSRE_DISABLE_KEYRING": "1",
+    }
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "surfaces.cli", "--debug", "mcp", "serve"],
+        cwd=str(repo_root),
+        env=env,
+    )
+
+    async def round_trip() -> tuple[set[str], bool]:
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            listed = await session.list_tools()
+            # Without a configured model the call fails fast, but it still runs
+            # the turn's startup; any stray stdout would break this response.
+            result = await session.call_tool("ask", {"prompt": "hello"})
+            return {tool.name for tool in listed.tools}, bool(result.is_error)
+
+    names, _ = asyncio.run(round_trip())
+    assert {"diagnose_ci_failure", "analyze_ci_reliability", "find_failing_ci", "ask"} <= names
