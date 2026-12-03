@@ -116,5 +116,15 @@ SKILLS_RELEASE_PUBLIC_KEYS: Mapping[str, str] = MappingProxyType(
             "c7be3W+HEHNCjUYP2/oCOpthVWCrytTQCXlFegIclquxYUMO8pTg2HChDw==\n"
             "-----END PUBLIC KEY-----\n"
         ),
+        # The key app.opensre.com signs with once it is SKILLS_SIGNING_KEY_ID=prod-2
+        # (ECDSA P-256, made 2026-12-03). It replaces prod-1, whose KMS key lives in
+        # an AWS account being retired; prod-1 stays trusted because the releases
+        # already published keep its signature.
+        "prod-2": (
+            "-----BEGIN PUBLIC KEY-----\n"
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2adYDUuqQQBfo7Lv71Voiym9cO1w\n"
+            "pWgP1PvoEz6ExdxmfFwxziwAVFBnmWSOAzm8Vgxbpni8utTZDb0Yfbo6Vg==\n"
+            "-----END PUBLIC KEY-----\n"
+        ),
     }
 )
