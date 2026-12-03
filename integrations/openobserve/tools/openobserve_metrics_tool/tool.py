@@ -18,6 +18,10 @@ from integrations.openobserve.tools._helpers import (
     _openobserve_available,
     _openobserve_extract_params,
 )
+from integrations.openobserve.tools.organization import (
+    normalize_organization_name,
+    organization_endpoint,
+)
 
 #: 限制回显到报告摘要中的 PromQL 查询文本长度。
 _QUERY_SUMMARY_TRUNCATE_LEN = 80
@@ -167,8 +171,7 @@ def query_openobserve_metrics(
     effective_limit = _bounded_limit(limit, max_results)
     now = datetime.now(UTC)
     start = now - timedelta(minutes=max(1, time_range_minutes))
-    org_name = (org or "default").strip() or "default"
-    endpoint = f"{base}/api/{org_name}/prometheus/api/v1/query_range"
+    org_name = normalize_organization_name(org)
     query_params = {
         "query": normalized_promql,
         "start": str(start.timestamp()),
@@ -179,7 +182,7 @@ def query_openobserve_metrics(
 
     try:
         body = _get_json(
-            url=endpoint,
+            url=organization_endpoint(base, org_name, "prometheus/api/v1/query_range"),
             params=query_params,
             api_token=auth_token,
             username=user,
@@ -196,7 +199,7 @@ def query_openobserve_metrics(
     return {
         "source": "openobserve",
         "available": True,
-        "org": (org or "default").strip() or "default",
+        "org": org_name,
         "integration_id": integration_id,
         "promql": normalized_promql,
         "total_returned": len(records),

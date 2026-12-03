@@ -12,6 +12,10 @@ from config.constants.openobserve import (
     OPENOBSERVE_MAX_RESULTS_HARD_LIMIT,
 )
 from core.tool import report_run_error
+from integrations.openobserve.tools.organization import (
+    normalize_organization_name,
+    organization_endpoint,
+)
 
 
 def _bounded_limit(limit: int, max_results: int) -> int:
@@ -62,7 +66,7 @@ def _openobserve_extract_params(sources: dict[str, dict[str, Any]]) -> dict[str,
     oo = sources.get("openobserve", {})
     return {
         "base_url": str(oo.get("base_url", "")).strip(),
-        "org": str(oo.get("org", "default")).strip() or "default",
+        "org": normalize_organization_name(str(oo.get("org", ""))),
         "stream": str(oo.get("stream", "")).strip(),
         "query": str(oo.get("query", "")).strip(),
         "api_token": str(oo.get("api_token", "")).strip(),
@@ -163,8 +167,8 @@ def _post_search(
         网络错误或非 2xx 响应错误会在记录运行错误后重新抛出，
         由调用方转换为 tool_unavailable 结果。
     """
-    org_name = (org or "default").strip() or "default"
-    endpoint = f"{base_url}/api/{org_name}/_search"
+    org_name = normalize_organization_name(org)
+    endpoint = organization_endpoint(base_url, org_name, "_search")
     if type:
         endpoint = f"{endpoint}?type={type}"
     headers = {"Content-Type": "application/json"}

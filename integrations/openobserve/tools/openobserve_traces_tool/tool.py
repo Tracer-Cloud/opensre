@@ -19,6 +19,7 @@ from integrations.openobserve.tools._helpers import (
     _openobserve_extract_params,
     _post_search,
 )
+from integrations.openobserve.tools.organization import normalize_organization_name
 
 #: 限制回显到报告摘要中的查询文本长度。
 _QUERY_SUMMARY_TRUNCATE_LEN = 80
@@ -209,7 +210,7 @@ def query_openobserve_traces(
     return {
         "source": "openobserve",
         "available": True,
-        "org": (org or "default").strip() or "default",
+        "org": normalize_organization_name(org),
         "integration_id": integration_id,
         "trace_id": trace_id.strip(),
         "query": normalized_query,

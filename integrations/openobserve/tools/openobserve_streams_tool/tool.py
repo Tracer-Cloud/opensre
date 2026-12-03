@@ -16,6 +16,10 @@ from integrations.openobserve.tools._helpers import (
     _openobserve_available,
     _openobserve_extract_params,
 )
+from integrations.openobserve.tools.organization import (
+    normalize_organization_name,
+    organization_endpoint,
+)
 
 
 def _extract_streams(body: Any) -> list[dict[str, Any]]:
@@ -147,11 +151,10 @@ def list_openobserve_streams(
         return tool_unavailable("openobserve", "Missing OpenObserve credentials.", streams=[])
 
     effective_limit = _bounded_limit(limit, max_results)
-    org_name = (org or "default").strip() or "default"
-    endpoint = f"{base}/api/{org_name}/streams"
+    org_name = normalize_organization_name(org)
     try:
         body = _get_json(
-            url=endpoint,
+            url=organization_endpoint(base, org_name, "streams"),
             api_token=auth_token,
             username=user,
             password=secret,

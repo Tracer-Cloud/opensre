@@ -19,6 +19,7 @@ from integrations.openobserve.tools._helpers import (
     _openobserve_extract_params,
     _post_search,
 )
+from integrations.openobserve.tools.organization import normalize_organization_name
 
 #: 限制回显到报告摘要中的 SQL 查询文本长度——它可能是调用方
 #: 构造的长查询或多行查询，而不只是默认形式。
@@ -187,7 +188,7 @@ def query_openobserve_logs(
     return {
         "source": "openobserve",
         "available": True,
-        "org": (org or "default").strip() or "default",
+        "org": normalize_organization_name(org),
         "stream": stream.strip(),
         "integration_id": integration_id,
         "query": normalized_query,

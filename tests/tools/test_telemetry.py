@@ -329,13 +329,9 @@ def _snowflake_case() -> ToolFailureCase:
 
 def _cloudwatch_logs_case() -> ToolFailureCase:
     def patch(mp: pytest.MonkeyPatch) -> None:
-        from integrations.cloudwatch.tools import cloudwatch_logs_tool as mod
+        from integrations.cloudwatch.tools.cloudwatch_logs_tool import tool as mod
 
-        mp.setattr(
-            mod,
-            "boto3",
-            SimpleNamespace(client=MagicMock(side_effect=RuntimeError("aws"))),
-        )
+        mp.setattr(mod, "make_boto3_client", MagicMock(side_effect=RuntimeError("aws")))
 
     def invoke() -> dict[str, Any]:
         from integrations.cloudwatch.tools.cloudwatch_logs_tool import get_cloudwatch_logs
@@ -1230,6 +1226,16 @@ _TOOLS_WITHOUT_DELIBERATE_CATCH: frozenset[str] = frozenset(
         # unknown key); a parser failure it did not anticipate reaches the
         # global wrapper.
         "read_structured_file",
+        # apply_patch catches only what makes a patch unusable (its format, a
+        # hunk that does not fit, a path it may not write); anything else
+        # reaches the global wrapper.
+        "apply_patch",
+        # read_file / search_files / list_files catch only FileAccessError (a
+        # refused or unreadable path) and a bad pattern; anything unexpected
+        # reaches the global wrapper.
+        "list_files",
+        "read_file",
+        "search_files",
         # list_scheduled_loops reads the local task store and lets any store
         # error reach the global wrapper.
         "list_scheduled_loops",

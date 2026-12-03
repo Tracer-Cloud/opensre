@@ -1,13 +1,15 @@
-"""Contracts and request behavior for OpenObserve metrics, traces, and streams."""
+"""Contracts and request behavior for OpenObserve signal tools."""
 
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.openobserve.tools.openobserve_logs_tool import query_openobserve_logs
 from integrations.openobserve.tools.openobserve_metrics_tool import (
     _map_query_openobserve_metrics,
     query_openobserve_metrics,
@@ -142,6 +144,36 @@ def _capture_get(monkeypatch: pytest.MonkeyPatch, response: MockHttpxResponse) -
     return captured
 
 
+@pytest.mark.parametrize(
+    ("tool_func", "arguments", "result_key"),
+    [
+        (query_openobserve_logs, {"stream": "app"}, "records"),
+        (query_openobserve_metrics, {"promql": "up"}, "records"),
+        (query_openobserve_traces, {"trace_id": "abc"}, "records"),
+        (list_openobserve_streams, {}, "streams"),
+    ],
+    ids=["logs", "metrics", "traces", "streams"],
+)
+def test_invalid_organization_never_sends_request(
+    tool_func: Callable[..., dict[str, Any]],
+    arguments: dict[str, str],
+    result_key: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    post = MagicMock()
+    get = MagicMock()
+    monkeypatch.setattr(POST_PATH, post)
+    monkeypatch.setattr(GET_PATH, get)
+
+    result = tool_func(base_url=BASE_URL, org="not/a-name", api_token="token", **arguments)
+
+    assert result["available"] is False
+    assert "organization must be a plain name" in result["error"]
+    assert result[result_key] == []
+    post.assert_not_called()
+    get.assert_not_called()
+
+
 # Upstream PrometheusRangeQuery contract and response example:
 # https://github.com/openobserve/openobserve/blob/v0.15.0/src/handler/http/request/promql/mod.rs#L226-L303
 def test_metrics_documented_query_range_contract_response_and_limit(
@@ -187,10 +219,12 @@ def test_metrics_query_range_omits_optional_step(monkeypatch: pytest.MonkeyPatch
     response = {"status": "success", "data": {"resultType": "matrix", "result": []}}
     captured = _capture_get(monkeypatch, MockHttpxResponse(response))
 
-    result = query_openobserve_metrics(base_url=BASE_URL, promql="up", api_token="token")
+    result = query_openobserve_metrics(base_url=BASE_URL, org=" ", promql="up", api_token="token")
 
+    assert captured["url"] == f"{BASE_URL}/api/default/prometheus/api/v1/query_range"
     assert "step" not in captured["params"]
     assert result["available"] is True
+    assert result["org"] == "default"
     assert result["records"] == []
 
 
@@ -325,10 +359,14 @@ def test_streams_request_dict_response_and_limit(monkeypatch: pytest.MonkeyPatch
 def test_streams_accepts_bare_list_and_basic_auth(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = _capture_get(monkeypatch, MockHttpxResponse([{"name": "logs"}, "traces", None]))
 
-    result = list_openobserve_streams(base_url=BASE_URL, username="alice", password="secret")
+    result = list_openobserve_streams(
+        base_url=BASE_URL, org=" ", username="alice", password="secret"
+    )
 
+    assert captured["url"] == f"{BASE_URL}/api/default/streams"
     expected_auth = base64.b64encode(b"alice:secret").decode("ascii")
     assert captured["headers"]["Authorization"] == f"Basic {expected_auth}"
+    assert result["org"] == "default"
     assert result["streams"] == [{"name": "logs"}, {"name": "traces"}]
 
 

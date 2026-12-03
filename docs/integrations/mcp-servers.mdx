@@ -1,0 +1,171 @@
+---
+title: "MCP servers"
+description: "Connect any Model Context Protocol server and let OpenSRE call its tools during investigations"
+---
+
+## Overview
+
+Connect any [Model Context Protocol](https://modelcontextprotocol.io) server, such as Grafana's, AWS's, or one your team runs, and OpenSRE can call its tools during an investigation. Each server tool becomes its own agent tool, named `mcp__<server>__<tool>`, with the server's own description and argument schema. The agent calls it directly with typed arguments, with no listing step first.
+
+What a tool may do depends on the server's `readOnlyHint` annotation:
+
+| Server marks the tool | OpenSRE treats it as | `opensre ask` | Scheduled loops | Interactive shell |
+| --- | --- | --- | --- | --- |
+| Read-only | `read_only` | Runs | Runs | Runs |
+| Anything else | `external` | Needs `--allowed-tool` | Not available | Asks first when `/auto` is below `high` |
+
+## Prerequisites
+
+- An MCP server reachable from where OpenSRE runs: a URL for HTTP servers (`streamable-http` or `sse`), or a command for local `stdio` servers.
+- Any credentials the server needs: an HTTP header for remote servers, or the command's own environment for `stdio` servers.
+
+## Setup
+
+Each server is one instance of the `mcp` integration. The instance name becomes the `<server>` part of the tool names, so give every server a short, distinct name using letters, digits, `-` and single `_`. If two servers share a name, only the first is used. A server or tool name with other characters still works, but its tool name gets a short hash suffix, e.g. `mcp__my_server__read_1a2b3c4d`; use the name shown in the tool list for `--allowed-tool`.
+
+### Interactive setup (recommended)
+
+Run this once per server:
+
+```bash
+opensre integrations setup mcp
+```
+
+In the interactive shell, `/mcp connect` does the same.
+
+Re-running setup with an existing server name updates that server, and its saved answers are the defaults. Settings the prompts don't cover are kept: `timeout_seconds` always, and `headers` and an `sse` mode while the server still has a URL. A new bearer token replaces a saved `Authorization` header. Switching the server to a local command drops its headers.
+
+You choose how OpenSRE reaches the server, then answer:
+
+| Prompt | Required | Default | Notes |
+| --- | --- | --- | --- |
+| Server name | Yes | — | 1–32 lowercase letters, digits, `-` or `_`; prefixes the tool names |
+| Server URL | For a remote server | — | `http://` or `https://` endpoint |
+| Bearer token | No | — | Sent as `Authorization: Bearer …` |
+| Command | For a local server | — | Executable that starts the server, e.g. `uvx` |
+| Arguments | No | — | Space separated, e.g. `mcp-grafana`. Quote an argument that contains spaces: `"/path/with spaces/server.py"` |
+| Preset answers | For a preset | — | See [Official server presets](#official-server-presets) |
+| Read-only | No | `no` | `yes` exposes only the tools the server marks read-only |
+| Allowed tools | No | all tools | Comma-separated server tool names |
+
+OpenSRE connects and lists the server's tools before saving. If it can't connect, or the server exposes no tools under your answers, nothing is saved. Run setup again with the same name to change a server; your other servers are kept.
+
+### Check, list, and remove servers
+
+| Task | CLI | Interactive shell |
+| --- | --- | --- |
+| Check every server | `opensre integrations verify mcp` | `/verify mcp` |
+| See each server | — | `/mcp list` |
+| Remove one server | `opensre integrations remove mcp <name>` | `/mcp remove <name>` |
+| Remove every server | `opensre integrations remove mcp` | `/mcp disconnect mcp` |
+
+- **Verify** connects to each server and lists its tools. Each server gets its own row, shown as `mcp/<name>`, so one failing server is not hidden behind a working one.
+- **`/mcp list`** shows one row per server: its name, transport, endpoint, whether it is read-only, and its status. Tokens, headers, URL query strings, and command arguments are never shown. In a terminal that supports it, `/mcp list` opens the interactive browser, which still shows MCP servers as a single `mcp` entry; use `/mcp list` from a script or pipe, or `/verify mcp`, for the per-server view.
+- **Remove** asks for confirmation. Skip it in the CLI with the global flag: `opensre --yes integrations remove mcp <name>`. An unknown name removes nothing and lists the saved names. Removing a server only changes the local store. A server set through `MCP_INSTANCES` is removed by editing that variable.
+
+### Official server presets
+
+For these vendors' own MCP servers, run `opensre integrations setup mcp` and pick the vendor instead of typing a command or URL. Then answer the server name (for example `grafana`, so its tools appear as `mcp__grafana__<tool>`), the vendor's own prompts below, read-only and allowed tools.
+
+Credentials are passed to the server only as its environment variables (local servers) or request headers (remote servers), never as tool arguments. The local servers run with `uvx`, so [uv](https://docs.astral.sh/uv/getting-started/installation/) must be installed.
+
+| Preset | Server | Prompts | How credentials are passed |
+| --- | --- | --- | --- |
+| **Grafana** | [`grafana/mcp-grafana`](https://github.com/grafana/mcp-grafana), run as `uvx mcp-grafana` | Grafana URL, service account token | `GRAFANA_URL`, `GRAFANA_SERVICE_ACCOUNT_TOKEN` env vars |
+| **Datadog** | Datadog's [managed MCP server](https://docs.datadoghq.com/bits_ai/mcp_server/), `https://mcp.<site>/v1/mcp` | API key, application key, site (optional, default `datadoghq.com`) | `DD_API_KEY`, `DD_APPLICATION_KEY` headers |
+| **PagerDuty** | [`pagerduty-mcp`](https://github.com/PagerDuty/pagerduty-mcp-server), run as `uvx pagerduty-mcp` | User API token, API host (optional; `https://api.eu.pagerduty.com` for EU accounts) | `PAGERDUTY_USER_API_KEY`, `PAGERDUTY_API_HOST` env vars |
+| **AWS** | [awslabs MCP servers](https://github.com/awslabs/mcp): `cloudwatch`, `ecs`, `eks` or `prometheus` (Amazon Managed Service for Prometheus) | Which server, AWS region (optional), AWS profile (optional) | `AWS_REGION`, `AWS_PROFILE` env vars; otherwise the default AWS credential chain |
+
+What each preset does about writes:
+
+- **Grafana**: with **Read-only** set to `yes`, the server is also started with `--disable-write`. Its write tools (dashboards, alert rules, incidents) and raw-SQL query tools are then not registered at all.
+- **Datadog**: write tools are controlled by your Datadog account's `mcp_write` permission. **Read-only** `yes` hides tools Datadog doesn't mark read-only.
+- **PagerDuty**: the server exposes only read-only tools by default; OpenSRE never adds `--enable-write-tools`. PagerDuty has deprecated this local server in favour of its [hosted remote server](https://support.pagerduty.com/main/docs/pagerduty-mcp-server); the local one still works with a user API token.
+- **AWS**: ECS is given `ALLOW_WRITE=false` and `ALLOW_SENSITIVE_DATA=false`, and EKS runs without `--allow-write`, its read-only default. The CloudWatch and Prometheus servers have no write switch; their tools go through OpenSRE's approval gates as usual.
+
+Give each credential the narrowest role that covers what you want the agent to read. To run a server another way, such as with Docker or with writes enabled, use the local-command option and set its environment with the `env` field in the store or `MCP_INSTANCES`.
+
+### Server fields
+
+| Field | Required | Default | Description |
+| --- | --- | --- | --- |
+| `mode` | No | `stdio` when only `command` is set, else `streamable-http` | `streamable-http`, `sse`, or `stdio` |
+| `url` | For `streamable-http` and `sse` | — | Server endpoint, e.g. `http://localhost:8000/mcp` |
+| `command` | For `stdio` | — | Executable that starts the server |
+| `args` | No | `[]` | Arguments for `command` |
+| `env` | No | `{}` | Environment variables for a `stdio` server, e.g. its API keys. Added to OpenSRE's own environment |
+| `auth_token` | No | — | Sent as `Authorization: Bearer …` unless `headers` sets `Authorization` |
+| `headers` | No | `{}` | HTTP headers sent on every request |
+| `allowed_tools` | No | all tools | Only expose these server tool names: a list, or a comma- or space-separated string. Any other value makes the server's config invalid, so the server is skipped |
+| `read_only` | No | `false` | Expose only the tools the server marks read-only |
+| `timeout_seconds` | No | `20` | Per-request timeout |
+
+### Manual: local store
+
+Add each server to `~/.opensre/integrations.json` as an instance of an `mcp` record:
+
+```json
+{
+  "version": 2,
+  "integrations": [
+    {
+      "id": "mcp-servers",
+      "service": "mcp",
+      "status": "active",
+      "instances": [
+        {
+          "name": "grafana",
+          "tags": {},
+          "credentials": {
+            "mode": "streamable-http",
+            "url": "http://localhost:8000/mcp",
+            "headers": { "Authorization": "Bearer glsa_your-service-account-token" },
+            "read_only": true
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Keep any other records already in the file; add the `mcp` record beside them.
+
+### Manual: environment variable
+
+Set `MCP_INSTANCES` to a JSON array, one object per server:
+
+```bash
+export MCP_INSTANCES='[
+  {"name": "grafana", "mode": "streamable-http", "url": "http://localhost:8000/mcp",
+   "headers": {"Authorization": "Bearer glsa_your-service-account-token"}, "read_only": true},
+  {"name": "ops", "mode": "stdio", "command": "uvx", "args": ["my-ops-mcp-server"]}
+]'
+```
+
+<Warning>
+Environment integrations are read only when the local store has no integrations. If you already configured any integration with `opensre integrations setup`, add MCP servers with `opensre integrations setup mcp` instead.
+</Warning>
+
+## How tools are discovered
+
+- OpenSRE lists each server's tools when it builds a turn's tool list, then reuses that list for 5 minutes.
+- A server that fails or doesn't answer within 10 seconds contributes no tools, and isn't retried for 1 minute. The rest of the turn carries on.
+- Large servers don't flood the prompt: tools beyond the initial catalog are found through tool search when the agent needs them.
+
+## Security
+
+- `readOnlyHint` is declared by the server itself. Only connect servers you trust. For a server you don't fully trust, set `read_only: true` so only its read-only tools are exposed, and use `allowed_tools` to narrow it further.
+- Credentials stay in the server config (`headers`, or the `stdio` command's environment). They are never shown to the model or passed as tool arguments.
+- Store tokens in `~/.opensre/integrations.json` or your secret manager, not in source control.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| **No `mcp__…` tools appear** | Check the store or `MCP_INSTANCES` JSON is valid and the record `status` is `active`. If you use `MCP_INSTANCES`, make sure the local store is empty, or move the servers into the store. |
+| **Setup says `Could not list tools`** | OpenSRE couldn't start or reach the server. For a local server, check the command runs on its own in a terminal; for a remote one, check the URL and token. Nothing was saved. |
+| **Setup says the server exposes no tools** | Your `Read-only` or `Allowed tools` answers filtered out every tool. Run setup again with fewer restrictions. |
+| **A server's tools disappear for a minute** | The server failed or timed out while listing tools. Check the URL or command, then retry after a minute. |
+| **A write tool is missing** | `read_only: true` hides every tool the server doesn't mark read-only, and `allowed_tools` hides any tool not listed. |
+| **`opensre ask` blocks a tool** | The server doesn't mark it read-only. Pass `--allowed-tool mcp__<server>__<tool>`, or ask the server's maintainer to set `readOnlyHint` on read tools. |

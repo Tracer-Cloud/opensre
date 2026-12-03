@@ -23,6 +23,12 @@ class IntegrationSpec:
     core_verify: bool = False
     setup_order: int | None = None
     verify_order: int | None = None
+    verify_each_instance: bool = False
+    """Verify every named instance separately rather than only the first one.
+
+    For services whose instances are independent endpoints (one MCP server
+    each), a single result would hide every instance but the first.
+    """
 
 
 _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
@@ -247,6 +253,16 @@ _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
         direct_effective=True,
         setup_order=33,
         verify_order=44,
+    ),
+    IntegrationSpec(
+        # User-configured MCP servers, one instance per server (MCP_INSTANCES).
+        service="mcp",
+        aliases=("mcp server", "mcp servers"),
+        has_verifier=True,
+        direct_effective=True,
+        setup_order=61,
+        verify_order=61,
+        verify_each_instance=True,
     ),
     IntegrationSpec(
         service="sentry_mcp",
