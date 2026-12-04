@@ -222,13 +222,13 @@ def get_gitlab_pipelines(
     """Fetch gitlab pipelines for project."""
 
     encoded_project_id = quote(project_id, safe="")
+    # An empty filter means "any". GitLab rejects ``status=`` with a 400 instead
+    # of ignoring it, so a filter is sent only when it has a value.
+    filters = (("status", status), ("ref", ref), ("updated_after", updated_after))
     params: list[tuple[str, str | int | float | bool | None]] = [
-        ("status", status),
-        ("ref", ref),
-        ("per_page", per_page),
+        (name, value) for name, value in filters if value
     ]
-    if updated_after:
-        params.append(("updated_after", updated_after))
+    params.append(("per_page", per_page))
     payload = _request_json(
         config,
         "GET",
