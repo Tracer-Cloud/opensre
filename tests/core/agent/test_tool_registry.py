@@ -216,6 +216,33 @@ def test_rocketchat_send_message_hidden_when_rocketchat_is_not_configured() -> N
     assert "rocketchat_send_message" not in names
 
 
+def test_feishu_tools_offered_when_feishu_is_configured() -> None:
+    session = Session()
+    session.configured_integrations = ("feishu",)
+    session.configured_integrations_known = True
+    names = {
+        spec["name"]
+        for spec in _tool_specs(
+            session,
+            resolved_integrations={
+                "feishu": {
+                    "domain": "open.feishu.cn",
+                    "app_id": "cli_123",
+                    "app_secret": "sec_123",
+                }
+            },
+        )
+    }
+    assert "feishu_send_message" in names
+    assert "feishu_list_messages" in names
+
+
+def test_feishu_tools_hidden_when_feishu_is_not_configured() -> None:
+    names = {spec["name"] for spec in _tool_specs(Session())}
+    assert "feishu_send_message" not in names
+    assert "feishu_list_messages" not in names
+
+
 def test_github_onboarding_reads_stay_listed_without_a_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

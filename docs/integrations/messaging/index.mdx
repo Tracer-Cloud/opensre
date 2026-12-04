@@ -1,6 +1,6 @@
 ---
 title: "Messaging"
-description: "Chat with the OpenSRE agent and receive scheduled reports via Slack, Discord, Telegram, Rocket.Chat, WhatsApp, Twilio SMS, Buzz, or email (SMTP)."
+description: "Chat with the OpenSRE agent and receive scheduled reports via Slack, Discord, Telegram, Rocket.Chat, Feishu / Lark, WhatsApp, Twilio SMS, Buzz, or email (SMTP)."
 ---
 
 ## Overview
@@ -20,6 +20,7 @@ OpenSRE can chat two-way on some platforms and post messages — agent replies a
 | [**Discord**](/integrations/messaging/discord) | Communities and teams using Discord servers | ✅ Gateway chat via `opensre gateway start` | `opensre integrations setup discord` | ~10 min |
 | [**Telegram**](/integrations/messaging/telegram) | Mobile-first and on-call rotations | ✅ DM text chat via `opensre gateway start` | `opensre integrations setup telegram` | ~5 min |
 | [**Rocket.Chat**](/integrations/messaging/rocketchat) | Self-hosted and open-source workspaces | ❌ delivery only | `opensre integrations setup rocketchat` | ~5 min |
+| [**Feishu / Lark**](/integrations/messaging/feishu) | Feishu (`open.feishu.cn`) and Lark (`open.larksuite.com`) teams | ❌ delivery + message reads | `opensre integrations setup feishu` | ~5 min |
 | [**WhatsApp**](/integrations/messaging/whatsapp) | Mobile alerting via Twilio WhatsApp | ❌ delivery only | `opensre integrations setup whatsapp` | ~5 min |
 | [**Twilio SMS**](/integrations/messaging/twilio-sms) | SMS paging via Twilio (separate from WhatsApp) | ❌ delivery only | `opensre integrations setup twilio` | ~5 min |
 | [**Buzz**](/integrations/messaging/buzz) | Block Buzz / Nostr workspaces | ✅ channel mentions via `opensre gateway start` | `opensre integrations setup buzz` | ~5 min |
@@ -73,6 +74,14 @@ ROCKETCHAT_USER_ID=
 ROCKETCHAT_DEFAULT_CHANNEL=
 ROCKETCHAT_WEBHOOK_URL=
 
+# Feishu / Lark (App mode and/or custom bot webhook mode)
+FEISHU_DOMAIN=open.feishu.cn
+FEISHU_APP_ID=
+FEISHU_APP_SECRET=
+FEISHU_DEFAULT_CHAT_ID=
+FEISHU_WEBHOOK_URL=
+FEISHU_WEBHOOK_SECRET=
+
 # WhatsApp (Twilio)
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
@@ -108,7 +117,7 @@ After editing `.env` or the store, run:
 opensre integrations verify <service>
 ```
 
-Examples: `telegram`, `slack`, `whatsapp`, `twilio`, `buzz`, `smtp`.
+Examples: `telegram`, `slack`, `feishu`, `whatsapp`, `twilio`, `buzz`, `smtp`.
 
 Note that `opensre doctor` only inspects the integrations store (`~/.opensre/integrations.json`), so it does **not** detect env-var-only configurations.
 
@@ -118,7 +127,7 @@ Note that `opensre doctor` only inspects the integrations store (`~/.opensre/int
 opensre integrations setup <service>
 ```
 
-Existing values are often pre-populated so you can press Enter to keep what you have. Slack, Telegram, Discord, Rocket.Chat, Buzz, WhatsApp, Twilio SMS, and SMTP each have a dedicated setup path as listed in the table above.
+Existing values are often pre-populated so you can press Enter to keep what you have. Slack, Telegram, Discord, Rocket.Chat, Feishu / Lark, Buzz, WhatsApp, Twilio SMS, and SMTP each have a dedicated setup path as listed in the table above.
 
 ## Troubleshooting
 

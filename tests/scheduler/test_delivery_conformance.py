@@ -27,6 +27,7 @@ EXECUTOR_DELIVERS = frozenset(
         Provider.SLACK,
         Provider.DISCORD,
         Provider.ROCKETCHAT,
+        Provider.FEISHU,
         Provider.EMAIL,
         Provider.INTERACTIVE_SHELL,
     }
@@ -34,7 +35,9 @@ EXECUTOR_DELIVERS = frozenset(
 
 #: What ``delivery._DELIVERY_SPECS`` knows how to check readiness and print
 #: setup hints for. Narrower than what the executor can send to.
-DELIVERY_SPECS_COVER = frozenset({Provider.TELEGRAM, Provider.SLACK, Provider.ROCKETCHAT})
+DELIVERY_SPECS_COVER = frozenset(
+    {Provider.TELEGRAM, Provider.SLACK, Provider.ROCKETCHAT, Provider.FEISHU}
+)
 
 
 def test_the_executor_delivers_to_exactly_these_providers() -> None:
