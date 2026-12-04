@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from config.constants.buzz import (
@@ -21,13 +22,6 @@ from config.constants.buzz import (
     BUZZ_RELAY_URL_ENV,
 )
 from config.constants.discord import DISCORD_BOT_TOKEN_ENV
-from config.constants.feishu import (
-    DEFAULT_FEISHU_DOMAIN,
-    FEISHU_APP_ID_ENV,
-    FEISHU_APP_SECRET_ENV,
-    FEISHU_DOMAIN_ENV,
-    FEISHU_WEBHOOK_SECRET_ENV,
-)
 from config.constants.rocketchat import (
     ROCKETCHAT_AUTH_TOKEN_ENV,
     ROCKETCHAT_SERVER_URL_ENV,
@@ -205,52 +199,42 @@ def resolve_rocketchat_credentials(task_params: dict[str, str]) -> dict[str, str
 
     return resolved
 
-def resolve_feishu_credentials(task_params: dict[str, str]) -> dict[str, str]:
-    """Resolve Feishu / Lark credentials from task params, integration store, or env.
 
-    Priority: task.params > integration store > environment variable (then keyring
-    for ``app_secret`` and ``webhook_secret``), applied per key.
-
-    Webhook URLs stay store/env only — never ``resolve_env_credential`` / keyring.
-    """
+def resolve_service_credentials(
+    service: str,
+    task_params: Mapping[str, str] | None = None,
+    *,
+    plain_env_vars: Mapping[str, str] | None = None,
+    secret_env_vars: Mapping[str, str] | None = None,
+    defaults: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Resolve per-key credentials for ``service`` (params > store > env/keyring)."""
+    params = dict(task_params or {})
     resolved: dict[str, str] = {}
 
-    for key, env_var in (
-        ("domain", FEISHU_DOMAIN_ENV),
-        ("app_id", FEISHU_APP_ID_ENV),
-    ):
-        value = task_params.get(key, "").strip()
+    for key, env_var in (plain_env_vars or {}).items():
+        value = params.get(key, "").strip()
         if not value:
-            value = _get_integration_credential("feishu", key).strip()
+            value = _get_integration_credential(service, key).strip()
         if not value:
             value = os.getenv(env_var, "").strip()
         if value:
             resolved[key] = value
 
-    if "domain" not in resolved:
-        resolved["domain"] = DEFAULT_FEISHU_DOMAIN
-
-    for cred_key, env_var in (
-        ("app_secret", FEISHU_APP_SECRET_ENV),
-        ("webhook_secret", FEISHU_WEBHOOK_SECRET_ENV),
-    ):
+    for cred_key, env_var in (secret_env_vars or {}).items():
         secret_val = _resolve_credentials(
-            task_params,
-            service="feishu",
+            params,
+            service=service,
             credential_key=cred_key,
             env_vars=(env_var,),
         )
         resolved.update(secret_val)
 
-    webhook_url = task_params.get("webhook_url", "").strip()
-    if not webhook_url:
-        webhook_url = _get_integration_credential("feishu", "webhook_url").strip()
-    if not webhook_url:
-        webhook_url = os.getenv("FEISHU_WEBHOOK_URL", "").strip()
-    if webhook_url:
-        resolved["webhook_url"] = webhook_url
+    for key, default in (defaults or {}).items():
+        resolved.setdefault(key, default)
 
     return resolved
+
 
 def resolve_buzz_credentials(task_params: dict[str, str]) -> dict[str, str]:
     """Resolve Buzz credentials from task params, integration store, or env.
@@ -357,9 +341,9 @@ __all__ = [
     "requires_explicit_chat_id",
     "resolve_discord_credentials",
     "resolve_rocketchat_credentials",
+    "resolve_service_credentials",
     "resolve_slack_credentials",
     "resolve_slack_default_chat_id",
     "resolve_telegram_default_chat_id",
     "resolve_telegram_credentials",
-    "resolve_feishu_credentials"
 ]

@@ -172,8 +172,7 @@ def load_env_integration_services() -> list[str]:
     )
     add(
         "feishu",
-        _all_env("FEISHU_APP_ID", "FEISHU_APP_SECRET")
-        or _env_is_set("FEISHU_WEBHOOK_URL"),
+        _all_env("FEISHU_APP_ID", "FEISHU_APP_SECRET") or _env_is_set("FEISHU_WEBHOOK_URL"),
     )
     add("buzz", _env_is_set("BUZZ_PRIVATE_KEY"))
     add("slack", _any_env("SLACK_BOT_TOKEN", "SLACK_ACCESS_TOKEN"))

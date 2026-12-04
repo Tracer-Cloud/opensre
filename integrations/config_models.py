@@ -748,6 +748,7 @@ class RocketChatConfig(StrictConfigModel):
             )
         return self
 
+
 class FeishuConfig(StrictConfigModel):
     """Feishu / Lark runtime config.
 
@@ -799,10 +800,9 @@ class FeishuConfig(StrictConfigModel):
     def _require_app_or_webhook(self) -> FeishuConfig:
         has_app = bool(self.app_id and self.app_secret)
         if not has_app and not self.webhook_url:
-            raise ValueError(
-                "Feishu/Lark needs either webhook_url or both app_id and app_secret"
-            )
+            raise ValueError("Feishu/Lark needs either webhook_url or both app_id and app_secret")
         return self
+
 
 class BuzzConfig(StrictConfigModel):
     """Buzz (Nostr-based workspace) runtime config for delivery via ``buzz-cli``.

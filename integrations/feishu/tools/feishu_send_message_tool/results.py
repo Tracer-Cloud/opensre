@@ -1,4 +1,3 @@
-
 """Stable result shapes for Feishu / Lark message delivery."""
 
 from __future__ import annotations
@@ -36,13 +35,13 @@ def sent_result(
     message_length: int,
     message_id: str = "",
 ) -> dict[str, Any]:
+    # A success result must NOT carry an "error" key: summary/accounting helpers
+    # inspect "error" in output.
     return {
         "source": SOURCE,
         "available": True,
         "status": "sent",
         "sent": True,
-        "error": "",
-        "error_type": "",
         "chat_id": target.display_chat_id,
         "message_id": message_id,
         "message_length": message_length,

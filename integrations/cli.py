@@ -73,12 +73,14 @@ _SECRET_KEYS = frozenset(
         "api_key",
         "api_private_key",
         "app_key",
+        "app_secret",
         "bearer_token",
         "bot_token",
         "password",
         "secret_access_key",
         "session_token",
         "jwt_token",
+        "webhook_secret",
         "webhook_url",
         "auth_token",
         "connection_string",
@@ -591,6 +593,7 @@ def _setup_azure_sql() -> None:
 
 _HANDLERS["azure_sql"] = _setup_azure_sql
 
+
 def _setup_feishu() -> None:
     from integrations.feishu.setup import FEISHU_SETUP
 
@@ -598,6 +601,7 @@ def _setup_feishu() -> None:
 
 
 _HANDLERS["feishu"] = _setup_feishu
+
 
 def setup_services() -> tuple[str, ...]:
     """Return the services that both declare a setup order and have a handler.

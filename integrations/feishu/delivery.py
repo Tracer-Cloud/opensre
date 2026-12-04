@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import logging
+import threading
 import time
 from http import HTTPStatus
 from typing import Any
@@ -22,7 +23,13 @@ logger = logging.getLogger(__name__)
 
 # In-memory cache: (domain, app_id, app_secret) -> (tenant_access_token, expires_at_epoch)
 _TOKEN_CACHE: dict[tuple[str, str, str], tuple[str, float]] = {}
+_TOKEN_CACHE_LOCK = threading.Lock()
 _TOKEN_SAFETY_MARGIN_SECONDS = 300.0
+
+
+def _is_feishu_success_code(code: Any) -> bool:
+    """Return True only for an explicit integer 0 response code (never None or bool)."""
+    return not isinstance(code, bool) and code == 0
 
 
 def _base_url(domain: str) -> str:
@@ -77,10 +84,13 @@ def get_tenant_access_token(
     cache_key = (base, app_id, app_secret)
     now = time.monotonic()
 
-    if not force_refresh and cache_key in _TOKEN_CACHE:
-        cached_token, expires_at = _TOKEN_CACHE[cache_key]
-        if now < expires_at:
-            return True, "", cached_token
+    if not force_refresh:
+        with _TOKEN_CACHE_LOCK:
+            cached = _TOKEN_CACHE.get(cache_key)
+        if cached is not None:
+            cached_token, expires_at = cached
+            if now < expires_at:
+                return True, "", cached_token
 
     response = post_json(
         url=f"{base}/open-apis/auth/v3/tenant_access_token/internal",
@@ -93,7 +103,7 @@ def get_tenant_access_token(
 
     code = response.data.get("code")
     token = str(response.data.get("tenant_access_token") or "").strip()
-    if response.status_code != HTTPStatus.OK or code != 0 or not token:
+    if response.status_code != HTTPStatus.OK or not _is_feishu_success_code(code) or not token:
         raw_err = str(response.data.get("msg") or "") or extract_http_error(
             response.data, response.status_code, response.text
         )
@@ -103,7 +113,8 @@ def get_tenant_access_token(
 
     expire_seconds = float(response.data.get("expire") or 7200)
     ttl = max(60.0, expire_seconds - _TOKEN_SAFETY_MARGIN_SECONDS)
-    _TOKEN_CACHE[cache_key] = (token, now + ttl)
+    with _TOKEN_CACHE_LOCK:
+        _TOKEN_CACHE[cache_key] = (token, now + ttl)
     return True, "", token
 
 
@@ -148,7 +159,7 @@ def post_feishu_message(
         return False, safe_error, ""
 
     code = response.data.get("code")
-    if response.status_code != HTTPStatus.OK or code != 0:
+    if response.status_code != HTTPStatus.OK or not _is_feishu_success_code(code):
         raw_err = str(response.data.get("msg") or "") or extract_http_error(
             response.data, response.status_code, response.text
         )
@@ -195,9 +206,12 @@ def post_feishu_webhook(
         logger.warning("[feishu] webhook post exception: %s", safe_error)
         return False, safe_error
 
-    # Feishu v2 webhooks return {"code": 0, "msg": "success"} (or {"StatusCode": 0} on older bots)
-    code = response.data.get("code", response.data.get("StatusCode"))
-    if response.status_code != HTTPStatus.OK or (code is not None and code != 0):
+    # Feishu v2 webhooks return {"code": 0, "msg": "success"} (or {"StatusCode": 0} on older bots).
+    # Require an explicit 0 code so empty or non-JSON HTTP 200 responses cannot look sent.
+    code = response.data.get("code")
+    if code is None:
+        code = response.data.get("StatusCode")
+    if response.status_code != HTTPStatus.OK or not _is_feishu_success_code(code):
         raw_err = str(response.data.get("msg") or response.data.get("StatusMessage") or "")
         if not raw_err:
             raw_err = extract_http_error(response.data, response.status_code, response.text)
@@ -254,7 +268,7 @@ def list_feishu_messages(
         body = {}
 
     code = body.get("code")
-    if resp.status_code != HTTPStatus.OK or code != 0:
+    if resp.status_code != HTTPStatus.OK or not _is_feishu_success_code(code):
         raw_err = str(body.get("msg") or "") or extract_http_error(
             body, resp.status_code, resp.text
         )
@@ -264,5 +278,9 @@ def list_feishu_messages(
 
     data = body.get("data")
     raw_items = data.get("items") if isinstance(data, dict) else []
-    items = [item for item in raw_items if isinstance(item, dict)] if isinstance(raw_items, list) else []
+    items = (
+        [item for item in raw_items if isinstance(item, dict)]
+        if isinstance(raw_items, list)
+        else []
+    )
     return True, "", items

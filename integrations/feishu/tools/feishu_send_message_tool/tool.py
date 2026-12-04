@@ -7,6 +7,7 @@ from typing import Any
 from core.domain.types.tools import ToolSurface
 from core.tool import BaseTool, SideEffectLevel
 from core.tool_framework import tool
+from integrations.feishu.credentials import feishu_source_available
 from integrations.feishu.tools.feishu_send_message_tool.constants import SOURCE
 from integrations.feishu.tools.feishu_send_message_tool.delivery import (
     dispatch_message,
@@ -40,6 +41,7 @@ class FeishuSendMessageTool(BaseTool):
     ]
     requires = ["feishu"]
     side_effect_level = SideEffectLevel.EXTERNAL
+    surfaces = (ToolSurface.ACTION,)
     input_schema = {
         "type": "object",
         "properties": {
@@ -88,9 +90,10 @@ class FeishuSendMessageTool(BaseTool):
     }
 
     def is_available(self, sources: dict[str, Any]) -> bool:
-        feishu = sources.get("feishu") or {}
-        has_app = bool(feishu.get("app_id") and feishu.get("app_secret"))
-        return has_app or bool(feishu.get("webhook_url"))
+        return feishu_source_available(sources)
+
+    # extract_params intentionally stays empty. It is serialized into tool-call
+    # traces, so Feishu credentials must be resolved inside run() only.
 
     def run(
         self,

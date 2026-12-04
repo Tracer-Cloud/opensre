@@ -79,6 +79,7 @@ from config.constants.feishu import (
     FEISHU_DEFAULT_CHAT_ID_ENV,
     FEISHU_DOMAIN_ENV,
     FEISHU_WEBHOOK_SECRET_ENV,
+    FEISHU_WEBHOOK_URL_ENV,
 )
 from config.constants.github import (
     GITHUB_MCP_ARGS_ENV,
@@ -1290,7 +1291,7 @@ def load_env_integrations() -> list[dict[str, Any]]:
             integrations.append(_active_env_record("rocketchat", rocketchat_config.model_dump()))
 
     feishu_app_secret = resolve_env_credential(FEISHU_APP_SECRET_ENV)
-    feishu_webhook_url = os.getenv("FEISHU_WEBHOOK_URL", "").strip()
+    feishu_webhook_url = os.getenv(FEISHU_WEBHOOK_URL_ENV, "").strip()
     if feishu_app_secret or feishu_webhook_url:
         try:
             feishu_config = FeishuConfig.model_validate(

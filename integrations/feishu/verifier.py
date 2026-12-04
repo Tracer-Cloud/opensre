@@ -7,8 +7,9 @@ from typing import Any
 
 import httpx
 
-from config.constants.feishu import ALLOWED_FEISHU_DOMAINS, DEFAULT_FEISHU_DOMAIN
+from config.constants.feishu import ALLOWED_FEISHU_DOMAINS
 from infrastructure.delivery.notifications.redaction import redact_token
+from integrations.feishu.config import normalize_feishu_domain
 from integrations.feishu.delivery import get_tenant_access_token
 from integrations.verification import register_verifier, result
 
@@ -53,9 +54,7 @@ def _verify_webhook(source: str, webhook_url: str) -> dict[str, str]:
 
 @register_verifier("feishu")
 def verify_feishu(source: str, config: dict[str, Any]) -> dict[str, str]:
-    domain = str(config.get("domain") or DEFAULT_FEISHU_DOMAIN).strip().lower()
-    if domain.startswith(("http://", "https://")):
-        domain = domain.split("://", 1)[1].rstrip("/")
+    domain = normalize_feishu_domain(config.get("domain"))
     if domain not in ALLOWED_FEISHU_DOMAINS:
         return result(
             "feishu",

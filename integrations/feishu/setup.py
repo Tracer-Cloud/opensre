@@ -26,7 +26,7 @@ from config.constants.feishu import (
     FEISHU_WEBHOOK_SECRET_ENV,
 )
 from integrations.feishu.verifier import verify_feishu
-from integrations.setup_flow import IntegrationSetupSpec, SetupField
+from integrations.setup_flow import IntegrationSetupSpec, SetupField, SetupMode
 
 DOMAIN_FIELD = "domain"
 APP_ID_FIELD = "app_id"
@@ -46,19 +46,20 @@ FEISHU_SETUP = IntegrationSetupSpec(
                 f"default: {DEFAULT_FEISHU_DOMAIN})"
             ),
             env_var=FEISHU_DOMAIN_ENV,
+            default=DEFAULT_FEISHU_DOMAIN,
             required=False,
         ),
         SetupField(
             name=APP_ID_FIELD,
             label="Feishu / Lark App ID",
-            prompt="Feishu / Lark App ID (e.g. cli_xxx; blank for webhook-only)",
+            prompt="Feishu / Lark App ID (e.g. cli_xxx)",
             env_var=FEISHU_APP_ID_ENV,
             required=False,
         ),
         SetupField(
             name=APP_SECRET_FIELD,
             label="Feishu / Lark App Secret",
-            prompt="Feishu / Lark App Secret (blank for webhook-only)",
+            prompt="Feishu / Lark App Secret",
             env_var=FEISHU_APP_SECRET_ENV,
             required=False,
             secret=True,
@@ -66,7 +67,7 @@ FEISHU_SETUP = IntegrationSetupSpec(
         SetupField(
             name=WEBHOOK_URL_FIELD,
             label="Feishu / Lark custom bot webhook URL",
-            prompt="Feishu / Lark custom bot webhook URL (blank for App setup)",
+            prompt="Feishu / Lark custom bot webhook URL",
             # Store-only: the URL embeds its secret token, so it is not
             # mirrored to .env (like SLACK_WEBHOOK_URL).
             required=False,
@@ -86,6 +87,34 @@ FEISHU_SETUP = IntegrationSetupSpec(
             prompt="Default Feishu / Lark chat ID (e.g. oc_xxx, optional)",
             env_var=FEISHU_DEFAULT_CHAT_ID_ENV,
             required=False,
+        ),
+    ),
+    mode_prompt="Feishu / Lark setup:",
+    modes=(
+        SetupMode(
+            value="app",
+            label="App mode (dynamic chat_id, message reads, scheduled reports)",
+            fields=(DOMAIN_FIELD, APP_ID_FIELD, APP_SECRET_FIELD, DEFAULT_CHAT_ID_FIELD),
+            required_fields=(APP_ID_FIELD, APP_SECRET_FIELD),
+        ),
+        SetupMode(
+            value="webhook",
+            label="Custom bot webhook (fixed-destination outbound delivery)",
+            fields=(WEBHOOK_URL_FIELD, WEBHOOK_SECRET_FIELD),
+            required_fields=(WEBHOOK_URL_FIELD,),
+        ),
+        SetupMode(
+            value="both",
+            label="Both App mode and custom bot webhook",
+            fields=(
+                DOMAIN_FIELD,
+                APP_ID_FIELD,
+                APP_SECRET_FIELD,
+                DEFAULT_CHAT_ID_FIELD,
+                WEBHOOK_URL_FIELD,
+                WEBHOOK_SECRET_FIELD,
+            ),
+            required_fields=(APP_ID_FIELD, APP_SECRET_FIELD, WEBHOOK_URL_FIELD),
         ),
     ),
     verify=verify_feishu,

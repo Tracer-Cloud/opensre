@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from config.constants.feishu import DEFAULT_FEISHU_DOMAIN
 from infrastructure.delivery.notifications.limits import MAX_MESSAGE_SIZE
-from infrastructure.scheduling.scheduler.credentials import resolve_feishu_credentials
 from infrastructure.scheduling.scheduler.delivery import strip_html
 from infrastructure.scheduling.scheduler.types import ScheduledTask
 from infrastructure.text.truncation import truncate
+from integrations.feishu.credentials import resolve_feishu_credentials
 from integrations.feishu.delivery import post_feishu_message
 
 

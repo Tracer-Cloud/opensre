@@ -420,6 +420,33 @@ if TYPE_CHECKING:
     from config.constants.environment import (
         DEPLOYMENT_ENV_ENV as DEPLOYMENT_ENV_ENV,
     )
+    from config.constants.feishu import (
+        ALLOWED_FEISHU_DOMAINS as ALLOWED_FEISHU_DOMAINS,
+    )
+    from config.constants.feishu import (
+        DEFAULT_FEISHU_DOMAIN as DEFAULT_FEISHU_DOMAIN,
+    )
+    from config.constants.feishu import (
+        FEISHU_APP_ID_ENV as FEISHU_APP_ID_ENV,
+    )
+    from config.constants.feishu import (
+        FEISHU_APP_SECRET_ENV as FEISHU_APP_SECRET_ENV,
+    )
+    from config.constants.feishu import (
+        FEISHU_DEFAULT_CHAT_ID_ENV as FEISHU_DEFAULT_CHAT_ID_ENV,
+    )
+    from config.constants.feishu import (
+        FEISHU_DOMAIN_ENV as FEISHU_DOMAIN_ENV,
+    )
+    from config.constants.feishu import (
+        FEISHU_WEBHOOK_SECRET_ENV as FEISHU_WEBHOOK_SECRET_ENV,
+    )
+    from config.constants.feishu import (
+        FEISHU_WEBHOOK_URL_ENV as FEISHU_WEBHOOK_URL_ENV,
+    )
+    from config.constants.feishu import (
+        LARK_DOMAIN as LARK_DOMAIN,
+    )
     from config.constants.filestorage import (
         BLOB_READ_WRITE_TOKEN_ENV as BLOB_READ_WRITE_TOKEN_ENV,
     )

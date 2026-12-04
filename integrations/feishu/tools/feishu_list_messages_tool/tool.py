@@ -2,41 +2,29 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from config.constants.feishu import DEFAULT_FEISHU_DOMAIN
-from core.domain.types.evidence import EvidenceSource
 from core.domain.types.tools import ToolSurface
 from core.tool import BaseTool, SideEffectLevel
 from core.tool_framework import tool
-from integrations.feishu.delivery import list_feishu_messages
-
-SOURCE: EvidenceSource = "feishu"
-
-
-def _resolved_config() -> dict[str, Any]:
-    from integrations.catalog import resolve_effective_integrations
-
-    entry = resolve_effective_integrations().get("feishu") or {}
-    config = entry.get("config") if isinstance(entry, dict) else {}
-    return config if isinstance(config, dict) else {}
-
-
-def _extract_text(raw_item: dict[str, Any]) -> str:
-    body = raw_item.get("body")
-    if not isinstance(body, dict):
-        return ""
-    content = body.get("content")
-    if not isinstance(content, str) or not content.strip():
-        return ""
-    try:
-        parsed = json.loads(content)
-        if isinstance(parsed, dict) and "text" in parsed:
-            return str(parsed["text"])
-    except Exception:
-        pass
-    return content
+from integrations.feishu.credentials import feishu_source_available
+from integrations.feishu.tools.feishu_list_messages_tool.constants import (
+    DEFAULT_MESSAGE_LIMIT,
+    SOURCE,
+)
+from integrations.feishu.tools.feishu_list_messages_tool.reader import (
+    fetch_messages,
+    resolve_read_target,
+)
+from integrations.feishu.tools.feishu_list_messages_tool.results import (
+    failed_result,
+    read_result,
+)
+from integrations.feishu.tools.feishu_list_messages_tool.validation import (
+    clamp_limit,
+    normalize_optional_text,
+    validate_container_id_type,
+)
 
 
 class FeishuListMessagesTool(BaseTool):
@@ -54,6 +42,9 @@ class FeishuListMessagesTool(BaseTool):
     ]
     requires = ["feishu"]
     side_effect_level = SideEffectLevel.READ_ONLY
+    surfaces = (ToolSurface.CHAT, ToolSurface.ACTION)
+    concurrency_safe = True
+    requires_approval = False
     input_schema = {
         "type": "object",
         "properties": {
@@ -79,93 +70,64 @@ class FeishuListMessagesTool(BaseTool):
     outputs = {
         "status": "'ok' or 'failed'",
         "chat_id": "Feishu / Lark container ID queried",
-        "messages": "List of recent message summaries (message_id, create_time, msg_type, text)",
+        "messages": "List of recent message summaries (message_id, sender_id, create_time, msg_type, text)",
+        "message_count": "Number of messages returned",
+        "truncated": "True when the page limit was reached and older messages may exist",
         "error": "Error message when status is 'failed'",
+        "error_type": "Stable failure class: validation_error, configuration_error, or api_error",
     }
 
     def is_available(self, sources: dict[str, Any]) -> bool:
-        feishu = sources.get("feishu") or {}
-        return bool(feishu.get("app_id") and feishu.get("app_secret"))
+        return feishu_source_available(sources, require_app=True)
+
+    # extract_params intentionally stays empty. It is serialized into tool-call
+    # traces, so Feishu credentials must be resolved inside run() only.
 
     def run(
         self,
         chat_id: str = "",
         container_id_type: str = "chat",
-        limit: int = 20,
+        limit: int = DEFAULT_MESSAGE_LIMIT,
         **_kwargs: Any,
     ) -> dict[str, Any]:
-        config = _resolved_config()
-        domain = str(config.get("domain") or DEFAULT_FEISHU_DOMAIN).strip()
-        app_id = str(config.get("app_id") or "").strip()
-        app_secret = str(config.get("app_secret") or "").strip()
-        resolved_chat_id = str(chat_id or "").strip() or str(
-            config.get("default_chat_id") or ""
-        ).strip()
+        normalized_chat_id = normalize_optional_text(chat_id)
+        valid_type, c_type, type_error = validate_container_id_type(container_id_type)
+        if not valid_type:
+            return failed_result(
+                available=True,
+                error=type_error,
+                error_type="validation_error",
+                chat_id=normalized_chat_id,
+            )
 
-        if not (app_id and app_secret):
-            return {
-                "source": SOURCE,
-                "available": False,
-                "status": "failed",
-                "chat_id": resolved_chat_id,
-                "messages": [],
-                "error": (
-                    "Reading Feishu / Lark messages requires App credentials "
-                    "(app_id and app_secret); webhook-only setups are outbound-only."
-                ),
-            }
+        target, resolution_error = resolve_read_target(normalized_chat_id)
+        if target is None:
+            return failed_result(
+                available=False,
+                error=resolution_error,
+                error_type="configuration_error",
+                chat_id=normalized_chat_id,
+            )
 
-        if not resolved_chat_id:
-            return {
-                "source": SOURCE,
-                "available": False,
-                "status": "failed",
-                "chat_id": "",
-                "messages": [],
-                "error": (
-                    "No chat_id provided and no default_chat_id is configured."
-                ),
-            }
-
-        c_type = "thread" if str(container_id_type).strip().lower() == "thread" else "chat"
-        ok, error, items = list_feishu_messages(
-            domain,
-            resolved_chat_id,
-            app_id,
-            app_secret,
-            limit=limit,
+        page_size = clamp_limit(limit)
+        ok, error, messages = fetch_messages(
+            target,
+            limit=page_size,
             container_id_type=c_type,
         )
         if not ok:
-            return {
-                "source": SOURCE,
-                "available": True,
-                "status": "failed",
-                "chat_id": resolved_chat_id,
-                "messages": [],
-                "error": error,
-            }
+            return failed_result(
+                available=True,
+                error=error,
+                error_type="api_error",
+                chat_id=target.chat_id,
+            )
 
-        formatted = [
-            {
-                "message_id": str(item.get("message_id") or ""),
-                "root_id": str(item.get("root_id") or ""),
-                "parent_id": str(item.get("parent_id") or ""),
-                "thread_id": str(item.get("thread_id") or ""),
-                "create_time": str(item.get("create_time") or ""),
-                "msg_type": str(item.get("msg_type") or ""),
-                "text": _extract_text(item),
-            }
-            for item in items
-        ]
-        return {
-            "source": SOURCE,
-            "available": True,
-            "status": "ok",
-            "chat_id": resolved_chat_id,
-            "messages": formatted,
-            "error": "",
-        }
+        return read_result(
+            chat_id=target.chat_id,
+            messages=messages,
+            truncated=len(messages) >= page_size,
+        )
 
 
 feishu_list_messages = tool(
