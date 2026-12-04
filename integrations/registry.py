@@ -218,6 +218,14 @@ _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
         verify_order=26,
     ),
     IntegrationSpec(
+        service="feishu",
+        aliases=("lark", "feishu / lark"),
+        has_verifier=True,
+        direct_effective=True,
+        setup_order=62,
+        verify_order=62,
+    ),
+    IntegrationSpec(
         service="rocketchat",
         aliases=("rocket.chat", "rocket chat"),
         has_verifier=True,

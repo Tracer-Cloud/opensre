@@ -591,6 +591,13 @@ def _setup_azure_sql() -> None:
 
 _HANDLERS["azure_sql"] = _setup_azure_sql
 
+def _setup_feishu() -> None:
+    from integrations.feishu.setup import FEISHU_SETUP
+
+    _run_spec_setup(FEISHU_SETUP)
+
+
+_HANDLERS["feishu"] = _setup_feishu
 
 def setup_services() -> tuple[str, ...]:
     """Return the services that both declare a setup order and have a handler.

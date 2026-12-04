@@ -72,6 +72,14 @@ from config.constants.discord import (
     DISCORD_DEFAULT_CHANNEL_ID_ENV,
     DISCORD_PUBLIC_KEY_ENV,
 )
+from config.constants.feishu import (
+    DEFAULT_FEISHU_DOMAIN,
+    FEISHU_APP_ID_ENV,
+    FEISHU_APP_SECRET_ENV,
+    FEISHU_DEFAULT_CHAT_ID_ENV,
+    FEISHU_DOMAIN_ENV,
+    FEISHU_WEBHOOK_SECRET_ENV,
+)
 from config.constants.github import (
     GITHUB_MCP_ARGS_ENV,
     GITHUB_MCP_AUTH_TOKEN_ENV,
@@ -265,6 +273,7 @@ from integrations.config_models import (
     CoralogixIntegrationConfig,
     DatadogIntegrationConfig,
     DiscordBotConfig,
+    FeishuConfig,
     GoogleDocsIntegrationConfig,
     GrafanaIntegrationConfig,
     HelmIntegrationConfig,
@@ -289,6 +298,7 @@ from integrations.dagster import classify as _classify_dagster
 from integrations.datadog import classify as _classify_datadog
 from integrations.discord import classify as _classify_discord
 from integrations.effective_models import EffectiveIntegrations
+from integrations.feishu import classify as _classify_feishu
 from integrations.github.mcp import build_github_mcp_config
 from integrations.github.mcp import classify as _classify_github
 from integrations.gitlab import DEFAULT_GITLAB_BASE_URL, build_gitlab_config
@@ -515,6 +525,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "discord": _classify_discord,
     "telegram": _classify_telegram,
     "rocketchat": _classify_rocketchat,
+    "feishu": _classify_feishu,
     "buzz": _classify_buzz,
     "slack": _classify_slack,
     "whatsapp": _classify_whatsapp,
@@ -1277,6 +1288,25 @@ def load_env_integrations() -> list[dict[str, Any]]:
             _report_env_loader_failure(exc, integration="rocketchat")
         else:
             integrations.append(_active_env_record("rocketchat", rocketchat_config.model_dump()))
+
+    feishu_app_secret = resolve_env_credential(FEISHU_APP_SECRET_ENV)
+    feishu_webhook_url = os.getenv("FEISHU_WEBHOOK_URL", "").strip()
+    if feishu_app_secret or feishu_webhook_url:
+        try:
+            feishu_config = FeishuConfig.model_validate(
+                {
+                    "domain": os.getenv(FEISHU_DOMAIN_ENV, "").strip() or DEFAULT_FEISHU_DOMAIN,
+                    "app_id": os.getenv(FEISHU_APP_ID_ENV, "").strip(),
+                    "app_secret": feishu_app_secret,
+                    "webhook_url": feishu_webhook_url,
+                    "webhook_secret": resolve_env_credential(FEISHU_WEBHOOK_SECRET_ENV),
+                    "default_chat_id": os.getenv(FEISHU_DEFAULT_CHAT_ID_ENV, "").strip() or None,
+                }
+            )
+        except Exception as exc:
+            _report_env_loader_failure(exc, integration="feishu")
+        else:
+            integrations.append(_active_env_record("feishu", feishu_config.model_dump()))
 
     # Private key is keyring-backed via wizard sync_env_secret; the rest stay
     # store/env only (relay_url, default_channel, auth_tag, buzz_path).

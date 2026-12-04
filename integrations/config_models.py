@@ -748,6 +748,61 @@ class RocketChatConfig(StrictConfigModel):
             )
         return self
 
+class FeishuConfig(StrictConfigModel):
+    """Feishu / Lark runtime config.
+
+    Two delivery modes, either or both may be configured:
+
+    - App credentials: ``app_id`` + ``app_secret`` (tenant_access_token flow,
+      supports dynamic ``chat_id`` targeting and reading recent chat messages).
+    - Custom Bot Webhook: ``webhook_url`` + optional ``webhook_secret`` for
+      HMAC-SHA256 signing (fixed group destination, outbound-only).
+    """
+
+    domain: str = "open.feishu.cn"
+    app_id: str = ""
+    app_secret: str = ""
+    webhook_url: str = ""
+    webhook_secret: str = ""
+    default_chat_id: str | None = None
+
+    @field_validator("domain", mode="before")
+    @classmethod
+    def _normalize_domain(cls, value: object) -> str:
+        stripped = str(value or "").strip().lower()
+        if not stripped:
+            return "open.feishu.cn"
+        if stripped.startswith(("http://", "https://")):
+            stripped = urlparse(stripped).netloc.lower()
+        stripped = stripped.rstrip("/")
+        if stripped not in {"open.feishu.cn", "open.larksuite.com"}:
+            raise ValueError("domain must be 'open.feishu.cn' or 'open.larksuite.com'")
+        return stripped
+
+    @field_validator("app_id", "app_secret", "webhook_secret", mode="before")
+    @classmethod
+    def _strip_credential(cls, value: object) -> str:
+        return str(value or "").strip()
+
+    @field_validator("webhook_url", mode="before")
+    @classmethod
+    def _normalize_webhook_url(cls, value: object) -> str:
+        stripped = str(value or "").strip()
+        if not stripped:
+            return ""
+        parsed = urlparse(stripped)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("webhook_url must be a valid HTTP(S) URL")
+        return stripped
+
+    @model_validator(mode="after")
+    def _require_app_or_webhook(self) -> FeishuConfig:
+        has_app = bool(self.app_id and self.app_secret)
+        if not has_app and not self.webhook_url:
+            raise ValueError(
+                "Feishu/Lark needs either webhook_url or both app_id and app_secret"
+            )
+        return self
 
 class BuzzConfig(StrictConfigModel):
     """Buzz (Nostr-based workspace) runtime config for delivery via ``buzz-cli``.
