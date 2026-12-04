@@ -458,6 +458,27 @@ def test_get_gitlab_pipelines_url_encodes_project_id(
     assert "my-org%2Fmy-repo" in captured["url"]
 
 
+def test_get_gitlab_pipelines_omits_empty_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+
+    def _fake_request(_method: str, _url: str, **kw: Any) -> _FakeResponse:
+        captured["params"] = kw.get("params", [])
+        return _FakeResponse([])
+
+    monkeypatch.setattr("integrations.gitlab.client.httpx.request", _fake_request)
+
+    get_gitlab_pipelines(
+        config=_make_config(),
+        project_id="proj",
+        ref="",
+        status="",
+        updated_after="",
+        per_page=100,
+    )
+
+    assert captured["params"] == [("per_page", 100)]
+
+
 def test_get_gitlab_pipelines_returns_empty_list_for_non_list_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
