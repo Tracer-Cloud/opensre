@@ -468,12 +468,14 @@ def test_a_pull_read_failure_removes_the_schedule(monkeypatch: pytest.MonkeyPatc
     assert record.finishes[0]["loop_id"] == _TASK_ID
 
 
-def test_an_expected_failure_reports_its_reason_and_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_expected_failure_reports_its_kind_not_its_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     record = _Record()
     _install(monkeypatch, record)
 
     def _gh_missing(*_args: object, **_kwargs: object) -> dict[str, Any]:
-        raise GitHubCiFixError(ERR_GH_UNAVAILABLE, "The GitHub CLI (`gh`) is not installed.")
+        raise GitHubCiFixError(ERR_GH_UNAVAILABLE, "gh is missing; no push was made.")
 
     monkeypatch.setattr(run_tool, "run_gh_json", _gh_missing)
 
@@ -483,8 +485,9 @@ def test_an_expected_failure_reports_its_reason_and_kind(monkeypatch: pytest.Mon
 
     assert result["ok"] is False
     assert result["error_kind"] == ERR_GH_UNAVAILABLE
-    assert "The GitHub CLI (`gh`) is not installed." in result["error"]
-    assert "GitHubCiFixError" not in result["error"]
+    assert ERR_GH_UNAVAILABLE in result["error"]
+    # The repair may already have pushed by the time this read fails.
+    assert "no push was made" not in result["error"]
 
 
 def test_a_neutral_check_beside_a_success_still_counts_as_passed(
