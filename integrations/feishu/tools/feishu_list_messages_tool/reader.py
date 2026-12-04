@@ -49,6 +49,18 @@ def resolve_read_target(chat_id: str) -> tuple[FeishuReadTarget | None, str]:
     )
 
 
+def _format_post_element(elem: dict[str, Any]) -> str:
+    """Render one Feishu rich-text ``post`` element while preserving link destinations."""
+    href = str(elem.get("href") or "").strip()
+    raw_text = str(elem.get("text") or "")
+    if href:
+        label = raw_text.strip()
+        if label and label != href:
+            return f"[{label}]({href})"
+        return href
+    return raw_text or str(elem.get("user_name") or "")
+
+
 def _extract_post_text(parsed: dict[str, Any]) -> str:
     """Extract readable text from a Feishu rich-text ``post`` payload."""
     parts: list[str] = []
@@ -61,9 +73,7 @@ def _extract_post_text(parsed: dict[str, Any]) -> str:
             if not isinstance(row, list):
                 continue
             row_text = "".join(
-                str(elem.get("text") or elem.get("user_name") or "")
-                for elem in row
-                if isinstance(elem, dict)
+                _format_post_element(elem) for elem in row if isinstance(elem, dict)
             ).strip()
             if row_text:
                 parts.append(row_text)

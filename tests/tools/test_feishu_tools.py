@@ -115,7 +115,13 @@ def test_feishu_list_messages_reads_live_payload_shapes(
         {
             "title": "Alert",
             "content": [
-                [{"tag": "text", "text": "CPU 95% "}, {"tag": "at", "user_name": "@oncall"}]
+                [
+                    {"tag": "text", "text": "CPU 95% "},
+                    {"tag": "at", "user_name": "@oncall"},
+                    {"tag": "text", "text": " see "},
+                    {"tag": "a", "text": "Runbook", "href": "https://docs.example.com/runbook"},
+                ],
+                [{"tag": "a", "href": "https://status.example.com"}],
             ],
         }
     )
@@ -166,7 +172,10 @@ def test_feishu_list_messages_reads_live_payload_shapes(
     assert "error" not in res
     assert res["messages"][0]["sender_id"] == "ou_1"
     assert res["messages"][0]["text"] == "DB latency spiking"
-    assert res["messages"][1]["text"] == "Alert\nCPU 95% @oncall"
+    assert res["messages"][1]["text"] == (
+        "Alert\nCPU 95% @oncall see [Runbook](https://docs.example.com/runbook)\n"
+        "https://status.example.com"
+    )
     assert res["messages"][2]["text"] == "Deploy\nv1.2 rolled out"
 
 
