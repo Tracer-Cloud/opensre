@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from http import HTTPStatus
 from typing import Any
 
@@ -172,6 +173,15 @@ def test_the_guide_names_the_destination_and_its_length() -> None:
     assert "delivered to Slack, email" in block
     assert "under about 1800 characters" in block
     assert "Europe/London" in block
+
+
+def test_the_guide_example_names_no_repository_a_tool_could_be_called_with() -> None:
+    # Act: a concrete-looking example repository gets passed to GitHub tools as a real one.
+    block = report_style_block(["slack"])
+    repositories = set(re.findall(r"github\.com/([^/\s)]+/[^/\s)]+)/", block))
+
+    # Assert
+    assert repositories == {"<owner>/<repo>"}
 
 
 @pytest.mark.parametrize("mode", ["report", "agent"])
