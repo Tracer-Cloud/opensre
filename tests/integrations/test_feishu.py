@@ -358,3 +358,23 @@ def test_feishu_setup_modes_scope_fields_and_clear_unselected_mode() -> None:
     assert app_creds["webhook_secret"] is None
     assert app_creds["app_id"] == "cli_1"
     assert app_creds["app_secret"] == "sec_1"
+
+
+def test_load_env_integrations_skips_keyring_secret_without_app_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A keyring-only FEISHU_APP_SECRET without FEISHU_APP_ID in env must not log errors."""
+    from integrations._catalog_impl import load_env_integrations
+
+    monkeypatch.delenv("FEISHU_APP_ID", raising=False)
+    monkeypatch.delenv("FEISHU_APP_SECRET", raising=False)
+    monkeypatch.delenv("FEISHU_WEBHOOK_URL", raising=False)
+    monkeypatch.setattr(
+        "integrations._catalog_impl.resolve_env_credential",
+        lambda name, **_kw: "keyring_secret" if name == "FEISHU_APP_SECRET" else "",
+    )
+    with patch("integrations._catalog_impl._report_env_loader_failure") as mock_report:
+        records = load_env_integrations()
+
+    assert not any(r.get("type") == "feishu" for r in records)
+    mock_report.assert_not_called()

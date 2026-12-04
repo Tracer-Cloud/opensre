@@ -1290,14 +1290,15 @@ def load_env_integrations() -> list[dict[str, Any]]:
         else:
             integrations.append(_active_env_record("rocketchat", rocketchat_config.model_dump()))
 
+    feishu_app_id = os.getenv(FEISHU_APP_ID_ENV, "").strip()
     feishu_app_secret = resolve_env_credential(FEISHU_APP_SECRET_ENV)
     feishu_webhook_url = os.getenv(FEISHU_WEBHOOK_URL_ENV, "").strip()
-    if feishu_app_secret or feishu_webhook_url:
+    if (feishu_app_id and feishu_app_secret) or feishu_webhook_url:
         try:
             feishu_config = FeishuConfig.model_validate(
                 {
                     "domain": os.getenv(FEISHU_DOMAIN_ENV, "").strip() or DEFAULT_FEISHU_DOMAIN,
-                    "app_id": os.getenv(FEISHU_APP_ID_ENV, "").strip(),
+                    "app_id": feishu_app_id,
                     "app_secret": feishu_app_secret,
                     "webhook_url": feishu_webhook_url,
                     "webhook_secret": resolve_env_credential(FEISHU_WEBHOOK_SECRET_ENV),
