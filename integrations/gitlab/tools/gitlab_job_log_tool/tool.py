@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from core.domain.types.tools import ToolSurface
-from core.tool import SideEffectLevel
+from core.tool import SideEffectLevel, report_run_error
 from core.tool_framework import tool
 from core.tool_framework.utils import (
     code_host_unavailable_payload,
@@ -30,11 +30,27 @@ def _get_gitlab_job_log_extract_params(sources: dict[str, dict]) -> dict[str, An
     return _gl_creds(gl)
 
 
+def _report_job_log_error(exc: BaseException, *, project_id: str, job_id: int) -> None:
+    """Send a job log failure the user cannot fix (server, transport, bug) to Sentry."""
+    report_run_error(
+        exc,
+        tool_name="get_gitlab_job_log",
+        source="gitlab",
+        component="integrations.gitlab.tools.gitlab_job_log_tool.tool",
+        method="get_gitlab_job_trace",
+        extras={"project_id": project_id, "job_id": job_id},
+    )
+
+
 @tool(
     name="get_gitlab_job_log",
     source="gitlab",
     side_effect_level=SideEffectLevel.READ_ONLY,
     description="Fetch the console log for a specific GitLab CI job.",
+    use_cases=[
+        "Reading the log of a failed CI job to find the command or error that broke it",
+        "Confirming why a pipeline found with list_gitlab_pipelines failed without opening GitLab",
+    ],
     requires=["project_id", "job_id"],
     surfaces=(ToolSurface.CHAT,),
     input_schema={
@@ -80,9 +96,11 @@ def get_gitlab_job_log(
             return tool_missing_data("gitlab", message, log="")
         if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
             return tool_access_denied("gitlab", message, log="")
+        _report_job_log_error(exc, project_id=project_id, job_id=job_id)
         return tool_transport_failure("gitlab", message, log="")
 
-    except httpx.RequestError:
+    except Exception as exc:
+        _report_job_log_error(exc, project_id=project_id, job_id=job_id)
         return tool_transport_failure(
             "gitlab",
             "Could not complete the GitLab job log request.",
