@@ -523,6 +523,8 @@ def test_an_approval_covers_exactly_the_previewed_call_once() -> None:
     # Assert: the ask ends the turn; only the approved call runs, once; the rest ask again
     first, same, again, other = handler.verdicts
     assert first.blocked is True and first.terminate is True
+    # The agent learns the grant is for this exact call, or it restates it and is asked again.
+    assert "exactly the same arguments" in first.reason
     assert asked.state is PromptState.NEEDS_INPUT
     assert asked.view()["choice"]["questions"][0]["options"] == ["Approve", "Deny"]
     assert asked.question.startswith("Approve gated_tool?")

@@ -64,10 +64,13 @@ from infrastructure.turn_host.unattended_session import (
 )
 from tools.registry import integration_of_tool
 
+# The grant an Approve gives matches one call by its arguments, so the agent has
+# to be told to repeat that call: an edited one is asked about all over again.
 _APPROVAL_BLOCKED = (
     "This tool needs the user's approval. The turn ends now and resumes with their "
-    "decision: do not retry it and do not call other tools; say in one sentence what "
-    "you wanted to do and why."
+    "decision: do not retry it in this turn and do not call other tools; say in one "
+    "sentence what you wanted to do and why. If they approve, call it again with "
+    "exactly the same arguments: the approval covers that one call only."
 )
 _ALREADY_WAITING = (
     "The user is already being asked something; end the turn now and wait for the answer."
