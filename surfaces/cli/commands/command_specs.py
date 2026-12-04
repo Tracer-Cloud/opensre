@@ -61,6 +61,11 @@ COMMAND_SPECS: tuple[CommandSpec, ...] = (
         "surfaces.cli.commands.ask:ask_command",
     ),
     CommandSpec(
+        "mcp",
+        "Run OpenSRE as an MCP server for coding agents.",
+        "surfaces.cli.commands.mcp:mcp_command",
+    ),
+    CommandSpec(
         "setup",
         "Sign in to OpenSRE, activate the hosted LLM, then open the shell.",
         "surfaces.cli.commands.setup:setup_command",

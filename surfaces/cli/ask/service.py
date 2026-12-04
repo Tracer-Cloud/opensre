@@ -78,6 +78,9 @@ class AskError:
 
     message: str
     suggestion: str | None = None
+    #: The message is a raw, unmapped exception text: fine for the local
+    #: terminal, but hosts that answer remote clients must not forward it.
+    internal: bool = False
 
     def as_dict(self) -> dict[str, str | None]:
         return {"message": self.message, "suggestion": self.suggestion}
@@ -187,6 +190,8 @@ class _AskOutputSink:
     def __init__(self) -> None:
         self._rendered_event = ""
         self._completed_turn = False
+        #: Host-supplied cancel signal; ``ensure_turn_cancel`` creates one when unset.
+        self.turn_cancel: threading.Event | None = None
 
     def print(self, message: str = "") -> None:
         _ = message
@@ -523,8 +528,13 @@ def run_ask(
     resume_session_id: str | None = None,
     ephemeral: bool = False,
     context_files: tuple[AskFileInput, ...] = (),
+    cancel_event: threading.Event | None = None,
 ) -> AskOutcome:
-    """Execute one ask turn with invocation-scoped approval authority."""
+    """Execute one ask turn with invocation-scoped approval authority.
+
+    ``cancel_event`` lets a host that runs the turn off the main thread cancel
+    it; setting it stops the turn at its next cancellation checkpoint.
+    """
     if resume_session_id and ephemeral:
         return AskOutcome(
             status=AskStatus.ERROR,
@@ -534,6 +544,8 @@ def run_ask(
         )
     tracker = ApprovalTracker()
     output = _AskOutputSink()
+    if cancel_event is not None:
+        output.turn_cancel = cancel_event
     hooks = build_approval_hooks(
         allowed_tools=allowed_tools,
         bypass_approvals=bypass_approvals,
@@ -603,7 +615,7 @@ def run_ask(
         return AskOutcome(
             status=AskStatus.ERROR,
             response="",
-            error=AskError(message=str(exc) or type(exc).__name__),
+            error=AskError(message=str(exc) or type(exc).__name__, internal=True),
             exit_code=AskExitCode.ERROR,
         )
 
