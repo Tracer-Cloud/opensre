@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from config.constants.llm import (
+    AIMLAPI_API_KEY_ENV,
     AZURE_OPENAI_API_KEY_ENV,
     AZURE_OPENAI_API_VERSION_ENV,
     AZURE_OPENAI_BASE_URL_ENV,
@@ -19,6 +20,7 @@ from config.constants.llm import (
 from config.llm_auth.provider_catalog import CredentialKind, require_provider_spec
 from config.llm_auth.subscriptions import SUBSCRIPTION_PROVIDERS
 from config.llm_models import (
+    AIMLAPI_REASONING_MODEL,
     ANTHROPIC_REASONING_MODEL,
     AZURE_OPENAI_REASONING_MODEL,
     BEDROCK_REASONING_MODEL,
@@ -235,6 +237,10 @@ TRUSTEDROUTER_MODELS = (
     ModelOption(value="deepseek/deepseek-v4-pro", label="DeepSeek V4 Pro (via TrustedRouter)"),
     ModelOption(value="z-ai/glm-4.7", label="GLM 4.7 (via TrustedRouter)"),
 )
+
+# AI/ML API's IDs are namespaced by the upstream model provider. Users can
+# enter any current ID from its catalog because that catalog changes often.
+AIMLAPI_MODELS = (ModelOption(value=AIMLAPI_REASONING_MODEL, label="GPT-5.4 Mini (via AI/ML API)"),)
 
 DEEPSEEK_MODELS = (
     ModelOption(value=DEEPSEEK_REASONING_MODEL, label="DeepSeek V4 Pro"),
@@ -663,6 +669,19 @@ SUPPORTED_PROVIDERS = (
         legacy_model_env="TRUSTEDROUTER_MODEL",
         toolcall_model_env="TRUSTEDROUTER_TOOLCALL_MODEL",
         classification_model_env="TRUSTEDROUTER_CLASSIFICATION_MODEL",
+        allow_custom_models=True,
+    ),
+    ProviderOption(
+        value="aimlapi",
+        label="AI/ML API",
+        group="Hosted providers",
+        api_key_env=AIMLAPI_API_KEY_ENV,
+        model_env="AIMLAPI_REASONING_MODEL",
+        default_model=AIMLAPI_REASONING_MODEL,
+        models=AIMLAPI_MODELS,
+        legacy_model_env="AIMLAPI_MODEL",
+        toolcall_model_env="AIMLAPI_TOOLCALL_MODEL",
+        classification_model_env="AIMLAPI_CLASSIFICATION_MODEL",
         allow_custom_models=True,
     ),
     ProviderOption(

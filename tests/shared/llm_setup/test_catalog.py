@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from surfaces.shared.llm_setup.auth_profiles import resolve_auth_profile
 from surfaces.shared.llm_setup.catalog import (
     ANTHROPIC_MODELS,
     CLAUDE_CODE_MODELS,
@@ -33,6 +34,10 @@ def test_provider_catalog_keeps_legacy_cli_providers_registered() -> None:
     assert labels_by_value["openai"] == "OpenAI API key"
     assert labels_by_value["codex"] == "OpenAI Codex CLI"
     assert values.index("openai") < values.index("codex") < values.index("openrouter")
+    assert labels_by_value["aimlapi"] == "AI/ML API"
+    assert PROVIDER_BY_VALUE["aimlapi"].api_key_env == "AIMLAPI_API_KEY"
+    assert resolve_auth_profile("aimlapi").setup_url == "https://aimlapi.com/app/keys"
+    assert model_allowed(PROVIDER_BY_VALUE["aimlapi"], "anthropic/claude-sonnet-4-6")
 
     assert labels_by_value["gemini"] == "Google Gemini API key"
     assert labels_by_value["gemini-cli"] == "Google Gemini CLI"

@@ -59,6 +59,27 @@ def test_llm_settings_from_env_honors_primary_model_override(monkeypatch) -> Non
     assert settings.deepseek_toolcall_model == "deepseek-custom-tool"
 
 
+def test_aimlapi_defaults_and_role_specific_models(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "aimlapi")
+    monkeypatch.delenv("AIMLAPI_REASONING_MODEL", raising=False)
+    monkeypatch.delenv("AIMLAPI_CLASSIFICATION_MODEL", raising=False)
+    monkeypatch.delenv("AIMLAPI_TOOLCALL_MODEL", raising=False)
+    monkeypatch.delenv("AIMLAPI_MODEL", raising=False)
+
+    defaults = LLMSettings.from_env()
+    assert defaults.aimlapi_reasoning_model == "openai/gpt-5.4-mini"
+    assert defaults.aimlapi_classification_model == "openai/gpt-5.4-mini"
+    assert defaults.aimlapi_toolcall_model == "openai/gpt-5.4-mini"
+
+    monkeypatch.setenv("AIMLAPI_REASONING_MODEL", "vendor/reasoner")
+    monkeypatch.setenv("AIMLAPI_CLASSIFICATION_MODEL", "vendor/classifier")
+    monkeypatch.setenv("AIMLAPI_TOOLCALL_MODEL", "vendor/toolcaller")
+    settings = LLMSettings.from_env()
+    assert settings.aimlapi_reasoning_model == "vendor/reasoner"
+    assert settings.aimlapi_classification_model == "vendor/classifier"
+    assert settings.aimlapi_toolcall_model == "vendor/toolcaller"
+
+
 def test_llm_settings_from_env_honors_legacy_model_fallback(monkeypatch) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "openrouter")
     monkeypatch.delenv("OPENROUTER_REASONING_MODEL", raising=False)

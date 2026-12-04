@@ -16,7 +16,7 @@ from core.llm.transports.litellm.routing import build_litellm_agent_client, buil
 from surfaces.shared.llm_setup.catalog import PROVIDER_BY_VALUE
 
 
-@pytest.mark.parametrize("provider", ["gemini", "groq", "vertex-ai"])
+@pytest.mark.parametrize("provider", ["aimlapi", "gemini", "groq", "vertex-ai"])
 def test_current_role_defaults_are_selectable(provider: str) -> None:
     settings = LLMSettings.model_validate({"provider": provider})
     choices = {row.value for row in PROVIDER_BY_VALUE[provider].models}
@@ -47,6 +47,7 @@ def test_explicit_legacy_models_and_vertex_location_are_preserved() -> None:
         ("groq", "openai/gpt-oss-120b"),
         ("groq", "openai/gpt-oss-20b"),
         ("openrouter", "openai/gpt-5.4-mini"),
+        ("aimlapi", "openai/gpt-5.4-mini"),
     ],
 )
 @pytest.mark.parametrize("agent", [True, False])
