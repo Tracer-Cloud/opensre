@@ -133,6 +133,11 @@ def test_all_registered_inputs_reserve_stdin() -> None:
             )
 
 
+@pytest.mark.parametrize("command_line", ["/integrations help", "/mcp -h", "/loops --help"])
+def test_a_help_request_reserves_stdin_for_its_table(command_line: str) -> None:
+    assert input_policy.turn_needs_exclusive_stdin(command_line, Session())
+
+
 @pytest.mark.parametrize(
     "args",
     [

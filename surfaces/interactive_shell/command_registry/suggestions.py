@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from difflib import get_close_matches
 from typing import Literal
 
+from config.slash_help import is_help_request
 from surfaces.interactive_shell.command_registry.types import SlashCommand
 
 SlashOutcome = Literal["unknown_command", "invalid_subcommand"]
@@ -103,6 +104,10 @@ def resolve_literal_slash_typo(
             message=format_unknown_slash_message(stripped, command_names=command_names),
             outcome="unknown_command",
         )
+
+    if is_help_request(args):
+        # Dispatch answers it; the command's validator would call it an invalid subcommand.
+        return None
 
     if cmd.validate_args is not None:
         validation_error = cmd.validate_args(args)
