@@ -8,6 +8,7 @@ from typing import Any
 from rich.markup import escape
 
 from config.constants.slash_commands import QUEUED_COMMAND_KEY
+from config.slash_help import is_help_request
 from core.agent_harness.spi.session_state import (
     arm_setup_resume,
     exclusive_stdin_active,
@@ -283,8 +284,8 @@ def execute_slash_tool(args: dict[str, Any], ctx: ActionToolScope) -> bool | dic
 
     # Control commands (exit/quit) never mutate state, so they run without the
     # execution gate — a standing plan-only request must not trap the user in
-    # the shell.
-    if not ctx.slash_ports.command_is_mutating(name):
+    # the shell. Nor does asking any command for its help.
+    if not ctx.slash_ports.command_is_mutating(name) or is_help_request(slash_args):
         return _dispatch_and_translate_exit(stripped, ctx, policy_precleared=True)
 
     plan = plan_foreground_tool("slash", "slash")

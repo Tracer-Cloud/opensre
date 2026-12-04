@@ -529,3 +529,20 @@ def test_non_mutating_slash_command_skips_the_execution_gate() -> None:
     slash_tool.execute_slash_tool({"command": "/exit"}, ctx)
 
     assert ports.dispatched == ["/exit"]
+
+
+def test_a_help_request_skips_the_execution_gate() -> None:
+    # Asking a mutating command for its help changes nothing, so a level below
+    # /auto high must not refuse it before the help can be shown.
+    class _GatedPorts(FakeSlashPorts):
+        def command_is_mutating(self, _name: str) -> bool:
+            return True
+
+        def execution_allowed(self, **_kwargs: Any) -> bool:
+            raise AssertionError("the gate must not run for a help request")
+
+    ctx, _buf, _session, ports = _ctx(ports=_GatedPorts())
+
+    slash_tool.execute_slash_tool({"command": "/loops", "args": ["help"]}, ctx)
+
+    assert ports.dispatched == ["/loops help"]

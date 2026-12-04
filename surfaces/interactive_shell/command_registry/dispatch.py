@@ -10,6 +10,7 @@ from typing import Any, cast
 from rich.console import Console
 
 from config.interactive_override import forced_non_interactive
+from config.slash_help import HELP_FLAGS, is_help_request
 from core.agent_harness.spi.session_state import pop_turn_outcome_hint, session_terminal
 from surfaces.interactive_shell.command_registry.catalog import SLASH_COMMANDS
 from surfaces.interactive_shell.command_registry.cli_parity import (
@@ -33,20 +34,18 @@ _DEFER_SLASH_RECORDING: frozenset[str] = frozenset({"/resume", "/sessions"})
 
 # Commands that hand their arguments to the Click CLI, which answers help flags itself.
 _CLI_DELEGATED: frozenset[str] = frozenset(command.name for command in CLI_PARITY_COMMANDS)
-_HELP_FLAGS: frozenset[str] = frozenset({"--help", "-h"})
 
 
-def _is_help_request(cmd: SlashCommand, args: list[str]) -> bool:
-    """Whether the line only asks how ``cmd`` is used.
+def _answers_help_request(cmd: SlashCommand, args: list[str]) -> bool:
+    """Whether dispatch shows ``cmd``'s help for this line.
 
-    Left to the handlers this fails a different way for each: Click has no
-    ``help`` subcommand, and native commands report ``--help`` as an invalid
-    subcommand.
+    Left to the handlers a help request fails a different way for each: Click
+    has no ``help`` subcommand, and native commands report ``--help`` as an
+    invalid subcommand.
     """
-    if len(args) != 1:
+    if not is_help_request(args):
         return False
-    arg = args[0].lower()
-    return arg == "help" or (arg in _HELP_FLAGS and cmd.name not in _CLI_DELEGATED)
+    return args[0].lower() not in HELP_FLAGS or cmd.name not in _CLI_DELEGATED
 
 
 def _latest_record_ok(session: Session, kind: str, *, default: bool = True) -> bool:
@@ -179,7 +178,7 @@ def dispatch_slash(
                 console.print()
                 console.print(typo_message)
                 return True
-            if _is_help_request(cmd, args):
+            if _answers_help_request(cmd, args):
                 # Read-only, so it needs no execution gate.
                 record_slash(ok=True)
                 console.print()

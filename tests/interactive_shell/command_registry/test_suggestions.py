@@ -123,6 +123,11 @@ def test_dispatch_unknown_command_records_full_response_and_outcome() -> None:
     assert "Type /help" in latest["response_text"]
 
 
+@pytest.mark.parametrize("command_line", ["/loops --help", "/loops help", "/mcp -h"])
+def test_resolve_literal_slash_typo_leaves_help_requests_to_dispatch(command_line: str) -> None:
+    assert resolve_literal_slash_typo(command_line, SLASH_COMMANDS) is None
+
+
 @pytest.mark.parametrize(
     "command_line",
     [
