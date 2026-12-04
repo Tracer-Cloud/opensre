@@ -72,8 +72,8 @@ Example:
 Main is green; **2 PRs** have waited **13 days** for review.
 
 ## 🔴 Needs attention
-- **@davincios** — review [#6611 hourly cron](https://github.com/o/r/pull/6611) · waiting 13d
-- **Unassigned** — **17 PRs** have no reviewer: [#6780](https://github.com/o/r/pull/6780), [#6772](https://github.com/o/r/pull/6772) and 15 more
+- **@davincios** — review [#6611 hourly cron](https://github.com/<owner>/<repo>/pull/6611) · waiting 13d
+- **Unassigned** — **17 PRs** have no reviewer: [#6780](https://github.com/<owner>/<repo>/pull/6780), [#6772](https://github.com/<owner>/<repo>/pull/6772) and 15 more
 
 ## ✅ CI and deploys
 - **Main CI:** 79 runs, **0 failures** (60 passed, 15 skipped, 4 cancelled)
