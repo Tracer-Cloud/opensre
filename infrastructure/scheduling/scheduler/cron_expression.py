@@ -151,8 +151,11 @@ def _fires_more_than_hourly(cron: str, timezone: str | None) -> bool:
 
 
 def _earliest_field_value(field: str, maximum: int) -> str:
-    numbers = [int(match) for match in re.findall(r"\d+", field)]
-    allowed = [number for number in numbers if number <= maximum]
+    starts: list[int] = []
+    for item in field.split(","):
+        start = item.split("/", 1)[0].split("-", 1)[0]
+        starts.append(0 if start == "*" else int(start))
+    allowed = [number for number in starts if number <= maximum]
     return str(min(allowed)) if allowed else "0"
 
 
