@@ -12,6 +12,7 @@ import pytest
 from core.agent_harness.turns.display_text import is_outcome_report
 from infrastructure.text.data_blob import is_data_blob
 from integrations.github.agent_tools import require_webapp_github
+from integrations.github.tools.ci_fix.errors import ERR_GH_UNAVAILABLE, GitHubCiFixError
 from integrations.github.tools.ci_repair_loop.models import RepairRun, RepairStatus
 from integrations.github.tools.ci_repair_loop.storage import RepairStore
 from integrations.github.tools.ci_repair_run import tool as run_tool
@@ -465,6 +466,25 @@ def test_a_pull_read_failure_removes_the_schedule(monkeypatch: pytest.MonkeyPatc
     assert result["ok"] is False
     assert result["task_id"] == _TASK_ID
     assert record.finishes[0]["loop_id"] == _TASK_ID
+
+
+def test_an_expected_failure_reports_its_reason_and_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = _Record()
+    _install(monkeypatch, record)
+
+    def _gh_missing(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        raise GitHubCiFixError(ERR_GH_UNAVAILABLE, "The GitHub CLI (`gh`) is not installed.")
+
+    monkeypatch.setattr(run_tool, "run_gh_json", _gh_missing)
+
+    result = run_tool.run_ci_repair_demo(
+        _OWNER, _REQUESTED_REPO, github_connection_origin="webapp", github_token="app-token"
+    )
+
+    assert result["ok"] is False
+    assert result["error_kind"] == ERR_GH_UNAVAILABLE
+    assert "The GitHub CLI (`gh`) is not installed." in result["error"]
+    assert "GitHubCiFixError" not in result["error"]
 
 
 def test_a_neutral_check_beside_a_success_still_counts_as_passed(
