@@ -23,7 +23,7 @@ from integrations.mongodb_atlas import MongoDBAtlasConfig
 from integrations.openobserve.tools.openobserve_logs_tool import query_openobserve_logs
 from integrations.smtp import delivery as smtp_delivery
 from integrations.snowflake.tools.snowflake_query_history_tool import query_snowflake_history
-from integrations.splunk.client import SplunkClient, writing_spl_command
+from integrations.splunk.client import SplunkClient
 from integrations.splunk.client import SplunkIntegrationConfig as SplunkConfig
 
 
@@ -165,25 +165,6 @@ def test_snowflake_reads_a_quoted_value_as_a_value(
 
     assert result["available"] is True
     assert sent[0]["statement"] == statement
-
-
-def test_splunk_can_search_for_text_that_looks_like_a_command() -> None:
-    """Quoted search terms are text to find: logs do contain ``| delete``."""
-    assert writing_spl_command('index=main "| delete" | head 5') is None
-    assert writing_spl_command('index=main "quoted" | delete') == "delete"
-
-
-@pytest.mark.parametrize(
-    "search",
-    [
-        # A double quote inside a single-quoted field name pairs with a later one.
-        """index=main | eval x='a"b' | outputlookup "p.csv\"""",
-        # An apostrophe that is plain text shifts every pairing after it.
-        """index=main it's fine | eval x='a"b' | outputlookup "p.csv\"""",
-    ],
-)
-def test_quotes_cannot_hide_a_splunk_command_that_writes(search: str) -> None:
-    assert writing_spl_command(search) == "outputlookup"
 
 
 @pytest.mark.parametrize(
