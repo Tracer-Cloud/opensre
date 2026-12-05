@@ -68,14 +68,15 @@ def list_eks_namespaces(
             credentials=credentials,
         )
         ns_list = core_v1.list_namespace()
-        namespaces = [
-            {
-                "name": ns.metadata.name,
-                "status": ns.status.phase,
-                "labels": ns.metadata.labels or {},
-            }
-            for ns in ns_list.items
-        ]
+        namespaces = []
+        for ns in ns_list.items:
+            meta = ns.metadata
+            status = ns.status
+            if meta is None or status is None:
+                raise ValueError("Namespace response is missing metadata or status")
+            namespaces.append(
+                {"name": meta.name, "status": status.phase, "labels": meta.labels or {}}
+            )
         return {
             "source": "eks",
             "available": True,

@@ -77,14 +77,17 @@ def list_eks_deployments(
         )
         deployments = []
         for dep in dep_list.items:
+            meta = dep.metadata
             status = dep.status
+            if meta is None or status is None:
+                raise ValueError("Deployment response is missing metadata or status")
             desired = dep.spec.replicas or 0
             ready = status.ready_replicas or 0
             unavailable = status.unavailable_replicas or 0
             deployments.append(
                 {
-                    "name": dep.metadata.name,
-                    "namespace": dep.metadata.namespace,
+                    "name": meta.name,
+                    "namespace": meta.namespace,
                     "desired": desired,
                     "ready": ready,
                     "available": status.available_replicas or 0,
