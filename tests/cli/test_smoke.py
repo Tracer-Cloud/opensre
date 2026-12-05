@@ -30,6 +30,7 @@ _ANSI_RE = re.compile(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 _CLI_STARTUP_TIMEOUT = 30.0
 _CLEARED_ENV_KEYS = (
     "ANTHROPIC_API_KEY",
+    "AIMLAPI_API_KEY",
     "AWS_ACCESS_KEY_ID",
     "AWS_DEFAULT_REGION",
     "AWS_EXTERNAL_ID",

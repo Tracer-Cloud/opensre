@@ -37,6 +37,7 @@ Each provider has two model roles:
 | OpenAI API key | `LLM_PROVIDER=openai`<br />`OPENAI_API_KEY` | Reasoning: `gpt-5.4-mini`<br />Toolcall: `gpt-5.4-mini` |
 | OpenRouter | `LLM_PROVIDER=openrouter`<br />`OPENROUTER_API_KEY` | Reasoning: `openrouter/auto`<br />Toolcall: `openrouter/auto` |
 | TrustedRouter | `LLM_PROVIDER=trustedrouter`<br />`TRUSTEDROUTER_API_KEY` | Reasoning: `trustedrouter/auto`<br />Toolcall: `trustedrouter/auto` |
+| AI/ML API | `LLM_PROVIDER=aimlapi`<br />`AIMLAPI_API_KEY` | Reasoning: `openai/gpt-5.4-mini`<br />Toolcall: `openai/gpt-5.4-mini` |
 | DeepSeek | `LLM_PROVIDER=deepseek`<br />`DEEPSEEK_API_KEY` | Reasoning: `deepseek-v4-pro`<br />Toolcall: `deepseek-v4-flash` |
 | Google Gemini API key | `LLM_PROVIDER=gemini`<br />`GEMINI_API_KEY` | Reasoning: `gemini-3.1-pro-preview`<br />Toolcall: `gemini-3.1-flash-lite` |
 | NVIDIA NIM | `LLM_PROVIDER=nvidia`<br />`NVIDIA_API_KEY` | Reasoning: `meta/llama-3.1-405b-instruct`<br />Toolcall: `meta/llama-3.1-8b-instruct` |
@@ -99,7 +100,7 @@ opensre onboard
 Onboarding collects an API key for API providers. Choose ChatGPT subscription
 under **Other LLM provider** to sign in using your browser.
 
-Local provider configuration supports custom model IDs for OpenAI, OpenRouter, TrustedRouter, Gemini, NVIDIA, Bedrock, local CLIs, Ollama, and DeepSeek. When using OpenSRE hosted billing, set `OPENSRE_LLM_CONNECTION=local` alongside
+Local provider configuration supports custom model IDs for OpenAI, OpenRouter, TrustedRouter, AI/ML API, Gemini, NVIDIA, Bedrock, local CLIs, Ollama, and DeepSeek. When using OpenSRE hosted billing, set `OPENSRE_LLM_CONNECTION=local` alongside
 your provider settings to select your own billing instead:
 
 ```bash
@@ -156,6 +157,7 @@ request; OpenSRE still handles schema cleanup, retries, and message replay.
 | `bedrock` | boto3 / AnthropicBedrock / Converse | `bedrock/<model-id>` | Opt-in; uses AWS credentials |
 | `openrouter` | OpenAI-compatible SDK | `openai/<model>` + OpenRouter base URL | Opt-in |
 | `trustedrouter` | OpenAI-compatible SDK | `openai/<model>` + TrustedRouter base URL | Opt-in |
+| `aimlapi` | OpenAI-compatible SDK | `openai/<model>` + AI/ML API base URL | Opt-in |
 | `deepseek` | OpenAI-compatible SDK | `openai/<model>` + DeepSeek base URL | Opt-in |
 | `gemini` | OpenAI-compatible SDK | `openai/<model>` + Gemini base URL | Opt-in |
 | `nvidia` | OpenAI-compatible SDK | `openai/<model>` + NVIDIA NIM base URL | Opt-in |
@@ -509,6 +511,27 @@ export OPENROUTER_TOOLCALL_MODEL=openai/gpt-4o-mini
 OpenAI-compatible proxy. Pick any model on
 [openrouter.ai/models](https://openrouter.ai/models). Base URL:
 `https://openrouter.ai/api/v1`.
+
+</Accordion>
+
+<Accordion title="AI/ML API">
+
+```bash
+export LLM_PROVIDER=aimlapi
+export AIMLAPI_API_KEY=...
+# Optional override (single value applies to every role if set):
+export AIMLAPI_MODEL=openai/gpt-5.4-mini
+# Or choose models by role:
+export AIMLAPI_REASONING_MODEL=openai/gpt-5.4-mini
+export AIMLAPI_CLASSIFICATION_MODEL=openai/gpt-5.4-mini
+export AIMLAPI_TOOLCALL_MODEL=openai/gpt-5.4-mini
+```
+
+AI/ML API is an OpenAI-compatible API. Its base URL is
+`https://api.aimlapi.com/v1`; create keys at
+[aimlapi.com/app/keys](https://aimlapi.com/app/keys). Model IDs are namespaced,
+such as `openai/gpt-5.4-mini`. Custom model IDs from the AI/ML API catalog are
+accepted.
 
 </Accordion>
 

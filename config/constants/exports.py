@@ -368,6 +368,7 @@ EXPORTS: dict[str, str] = {
     "ANTHROPIC_THINKING_BINDING_KEY": "llm",
     "AZURE_OPENAI_API_KEY_ENV": "llm",
     "OPENAI_API_KEY_ENV": "llm",
+    "AIMLAPI_API_KEY_ENV": "llm",
     "OPENAI_BASE_URL_ENV": "llm",
     "AZURE_OPENAI_API_VERSION_ENV": "llm",
     "AZURE_OPENAI_BASE_URL_ENV": "llm",

@@ -1201,6 +1201,7 @@ def test_openai_agent_client_reports_configured_provider_name_on_failure(
     [
         ("OPENAI_API_KEY", "OpenAI"),
         ("OPENROUTER_API_KEY", "OpenRouter"),
+        ("AIMLAPI_API_KEY", "AI/ML API"),
         ("MINIMAX_API_KEY", "MiniMax"),
         ("GEMINI_API_KEY", "Gemini"),
         ("GROQ_API_KEY", "Groq"),
