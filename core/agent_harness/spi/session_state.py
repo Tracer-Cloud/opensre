@@ -2,7 +2,8 @@
 
 Trust mode, the terminal, auto-command and turn-outcome hints, resume notes
 from an interrupted turn, a turn parked behind integration setup, transcript
-compaction, and the capabilities a host withholds.
+compaction, the history kinds that are conversation, and the capabilities a
+host withholds.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from core.agent_harness.session.pending_offer import (
     PendingScheduleOffer,
     clear_competing_pending_offers,
 )
+from core.agent_harness.session.persistence.contracts import CHAT_KINDS
 from core.agent_harness.session.persistence.wal_recovery import format_recovery_note
 from core.agent_harness.session.setup_resume import (
     SetupResume,
@@ -33,6 +35,7 @@ from core.agent_harness.session.terminal_access import (
 from core.agent_harness.turns.transcript_compaction import compact_session_branch, should_compact
 
 __all__ = [
+    "CHAT_KINDS",
     "PendingScheduleOffer",
     "PendingUserChoice",
     "SetupResume",

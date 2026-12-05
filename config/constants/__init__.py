@@ -1654,13 +1654,22 @@ if TYPE_CHECKING:
         FORCE_COLOR_ENV as FORCE_COLOR_ENV,
     )
     from config.constants.terminal_host import (
+        GHOSTTY_PROGRAM as GHOSTTY_PROGRAM,
+    )
+    from config.constants.terminal_host import (
         GRAPHICAL_DISPLAY_ENVS as GRAPHICAL_DISPLAY_ENVS,
+    )
+    from config.constants.terminal_host import (
+        ITERM_PROGRAM as ITERM_PROGRAM,
     )
     from config.constants.terminal_host import (
         SSH_SESSION_ENVS as SSH_SESSION_ENVS,
     )
     from config.constants.terminal_host import (
         TERM_PROGRAM_ENV as TERM_PROGRAM_ENV,
+    )
+    from config.constants.terminal_host import (
+        TERM_PROGRAM_VERSION_ENV as TERM_PROGRAM_VERSION_ENV,
     )
     from config.constants.terminal_host import (
         TERMINAL_COLUMNS_ENV as TERMINAL_COLUMNS_ENV,
@@ -1673,6 +1682,9 @@ if TYPE_CHECKING:
     )
     from config.constants.terminal_host import (
         WINDOWS_COMMAND_SHELL_ENV as WINDOWS_COMMAND_SHELL_ENV,
+    )
+    from config.constants.terminal_host import (
+        WINDOWS_TERMINAL_SESSION_ENV as WINDOWS_TERMINAL_SESSION_ENV,
     )
     from config.constants.terminal_host import (
         WSL_DISTRO_ENV as WSL_DISTRO_ENV,
