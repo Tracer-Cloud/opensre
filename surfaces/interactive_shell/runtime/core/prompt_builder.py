@@ -33,6 +33,7 @@ from surfaces.interactive_shell.ui.input_prompt.key_bindings import (
     build_cancel_key_bindings,
     install_session_key_bindings,
 )
+from surfaces.interactive_shell.ui.input_prompt.quiet_output import drop_idle_resets
 from surfaces.interactive_shell.ui.input_prompt.refresh import wire_prompt_refresh
 from surfaces.interactive_shell.ui.input_prompt.style import refresh_prompt_theme
 from surfaces.interactive_shell.ui.prompt_visibility import typing_box_hidden
@@ -121,6 +122,7 @@ class PromptBuilder:
         install_session_key_bindings(self.pt_session, cancel_kb)
 
         self.pt_app = self.pt_session.app
+        drop_idle_resets(self.pt_app.output)
         if self.transcript_view is not None:
             install_session_key_bindings(
                 self.pt_session, _transcript_scroll_bindings(self.transcript_view)

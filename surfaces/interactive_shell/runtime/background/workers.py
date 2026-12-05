@@ -37,6 +37,7 @@ class BackgroundTaskPool:
         prompt_invalidator: Callable[[], None],
         *,
         defer_thread_job: DeferThreadJob | None = None,
+        on_tick: Callable[[], None] | None = None,
     ) -> None:
         self.session = session
         self.state = state
@@ -45,6 +46,7 @@ class BackgroundTaskPool:
         self.prompt_invalidator = prompt_invalidator
         self.tasks: list[tuple[str, asyncio.Task[None]]] = []
         self._defer_thread_job = defer_thread_job
+        self._on_tick = on_tick
 
     def start_all(
         self,
@@ -114,6 +116,10 @@ class BackgroundTaskPool:
             # spinner/phase label instead of waiting for unrelated I/O.
             if streaming or was_streaming:
                 self.prompt_invalidator()
+            # State the prompt does not draw (the terminal tab) follows the same
+            # clock; its owner writes only when something changed.
+            if self._on_tick is not None:
+                self._on_tick()
             was_streaming = streaming
 
 

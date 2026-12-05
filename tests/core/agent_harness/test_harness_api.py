@@ -108,6 +108,7 @@ SPI_ROLE_NAMES: dict[str, frozenset[str]] = {
     ),
     "session_state": frozenset(
         {
+            "CHAT_KINDS",
             "PendingScheduleOffer",
             "PendingUserChoice",
             "SetupResume",
