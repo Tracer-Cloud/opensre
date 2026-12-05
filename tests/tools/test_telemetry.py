@@ -315,6 +315,25 @@ def _cloudwatch_logs_case() -> ToolFailureCase:
     return ToolFailureCase("cloudwatch_logs", patch, invoke, "get_cloudwatch_logs", "cloudwatch")
 
 
+def _gitlab_job_log_case() -> ToolFailureCase:
+    def patch(mp: pytest.MonkeyPatch) -> None:
+        from integrations.gitlab.tools.gitlab_job_log_tool import tool as mod
+
+        mp.setattr(mod, "get_gitlab_job_trace", MagicMock(side_effect=RuntimeError("gitlab")))
+
+    def invoke() -> dict[str, Any]:
+        from integrations.gitlab.tools.gitlab_job_log_tool.tool import get_gitlab_job_log
+
+        return get_gitlab_job_log(
+            project_id="group/project",
+            job_id=42,
+            gitlab_url="https://gitlab.example.com",
+            gitlab_token="glpat-test",
+        )
+
+    return ToolFailureCase("gitlab_job_log", patch, invoke, "get_gitlab_job_log", "gitlab")
+
+
 def _cloudwatch_batch_case() -> ToolFailureCase:
     def patch(mp: pytest.MonkeyPatch) -> None:
         from integrations.cloudwatch.tools import cloudwatch_batch_metrics_tool as mod
@@ -934,6 +953,7 @@ _TOOL_FAILURE_CASES: list[ToolFailureCase] = [
     _snowflake_case(),
     _cloudwatch_logs_case(),
     _cloudwatch_batch_case(),
+    _gitlab_job_log_case(),
     _google_docs_case(),
     _github_repository_case(),
     _github_star_history_case(),
@@ -1170,6 +1190,8 @@ _MIGRATED_TOOL_NAMES: frozenset[str] = frozenset(
         "list_sentry_tools",
         "call_sentry_tool",
         "load_runbook_guidance",
+        # GitLab job log — server, transport, and unexpected failures in gitlab_job_log_tool/tool.py.
+        "get_gitlab_job_log",
     }
 )
 

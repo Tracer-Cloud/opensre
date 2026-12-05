@@ -179,6 +179,14 @@ def _failed(exc: Exception) -> dict[str, Any]:
         component=__name__,
         method="run_ci_repair_demo",
     )
+    if isinstance(exc, GitHubCiFixError):
+        # The stable kind, not the message: the repair's own reads word theirs
+        # as "no push was made", which this later read cannot know.
+        return {
+            "ok": False,
+            "error": f"Could not run the CI repair demo: {exc.kind}.",
+            "error_kind": exc.kind,
+        }
     return {"ok": False, "error": f"Could not run the CI repair demo: {type(exc).__name__}."}
 
 

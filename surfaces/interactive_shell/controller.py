@@ -22,6 +22,7 @@ from core.agent_harness.spi.session_goal import (
 from core.agent_harness.spi.session_state import clear_setup_resume
 from core.agent_harness.spi.task_plan import discard_task_plan
 from core.domain.alerts import inbox as _alert_inbox
+from infrastructure.terminal.tab_status import TabStatus
 from infrastructure.turn_host.session_lock import (
     SessionExecutionBusyError,
     session_execution_lock,
@@ -74,6 +75,7 @@ from surfaces.interactive_shell.runtime.turn_host import (
 from surfaces.interactive_shell.session import Session
 from surfaces.interactive_shell.ui import DIM
 from surfaces.interactive_shell.ui.input_prompt.stdout import patch_prompt_stdout
+from surfaces.interactive_shell.ui.tab_title import tab_session_label, tab_state
 from surfaces.interactive_shell.ui.transcript_view import TranscriptStore
 
 log = logging.getLogger(__name__)
@@ -246,6 +248,7 @@ class InteractiveShellController:
             startup_work.release()
         self.startup_work = startup_work
         self.background: BackgroundTaskPool | None = None
+        self.tab_status = TabStatus()
         self.tasks: list[tuple[str, asyncio.Task[None]]] = []
         self._ci_fix_status_cleanup: Callable[[], None] | None = None
         self._finish_exit_on_shutdown = False
@@ -290,7 +293,9 @@ class InteractiveShellController:
             self.inbox,
             self.prompt.invalidate_prompt,
             defer_thread_job=self.startup_work.defer,
+            on_tick=self._sync_tab_status,
         )
+        self.tab_status.open()
         self.tasks = self.background.start_all(
             lambda: run_agent_turn_queue(
                 state=self.state,
@@ -307,6 +312,9 @@ class InteractiveShellController:
             # No startup menu will draw: the prompt is the first thing the user
             # waits on. Released only now, so every job above is already held.
             self.startup_work.release()
+
+    def _sync_tab_status(self) -> None:
+        self.tab_status.update(tab_state(self.state, self.spinner), tab_session_label(self.session))
 
     async def _run_turn(self, text: str) -> None:
         try:
@@ -510,6 +518,7 @@ class InteractiveShellController:
         else:
             self.state.cancel_current_dispatch()
         await self.prompt.close()
+        self.tab_status.close()
 
         if active_turn is not None and not active_turn.done():
             try:

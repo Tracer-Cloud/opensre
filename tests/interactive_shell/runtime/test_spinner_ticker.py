@@ -22,12 +22,14 @@ async def test_spinner_ticker_invalidates_once_after_streaming_stops(
     state = ReplState()
     spinner = SpinnerState()
     calls: list[int] = []
+    seen: list[bool] = []
     pool = BackgroundTaskPool(
         cast(Session, cast(Any, object())),
         state,
         spinner,
         None,
         lambda: calls.append(1),
+        on_tick=lambda: seen.append(spinner.streaming),
     )
 
     ticks = 0
@@ -50,3 +52,6 @@ async def test_spinner_ticker_invalidates_once_after_streaming_stops(
     # ticks 1-2 stream (2 invalidations) + one trailing edge at tick 3, then
     # silence while idle at tick 4.
     assert len(calls) == 3
+    # The tab status is offered every tick, idle ones included, so it can
+    # follow state the spinner does not carry.
+    assert seen == [True, True, False, False, False]

@@ -70,7 +70,8 @@ def run_gh_text(
     if shutil.which("gh") is None:
         raise GitHubCiFixError(
             ERR_GH_UNAVAILABLE,
-            "GitHub CLI is required to inspect CI logs; no push was made.",
+            "The GitHub CLI (`gh`) is not installed or not on PATH; install it from "
+            "https://cli.github.com. No push was made.",
         )
 
     env = os.environ.copy()

@@ -123,6 +123,53 @@ def test_dispatch_unknown_command_records_full_response_and_outcome() -> None:
     assert "Type /help" in latest["response_text"]
 
 
+@pytest.mark.parametrize("command_line", ["/loops --help", "/loops help", "/mcp -h"])
+def test_resolve_literal_slash_typo_leaves_help_requests_to_dispatch(command_line: str) -> None:
+    assert resolve_literal_slash_typo(command_line, SLASH_COMMANDS) is None
+
+
+@pytest.mark.parametrize(
+    "command_line",
+    [
+        "/cron help",
+        "/loops --help",
+        "/loops help",
+        "/integrations help",
+        "/mcp -h",
+    ],
+)
+def test_dispatch_answers_a_lone_help_request_with_the_command_help(command_line: str) -> None:
+    session = Session()
+    console, buf = _capture()
+
+    assert dispatch_slash(command_line, session, console, policy_precleared=True) is True
+
+    name = command_line.split()[0]
+    output = buf.getvalue()
+    assert name in output
+    assert "usage" in output
+    assert "Invalid subcommand" not in output
+    assert session.history[-1]["ok"] is True
+
+
+def test_dispatch_leaves_help_flags_of_cli_commands_to_click(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from surfaces.interactive_shell.command_registry import cli_parity
+
+    delegated: list[list[str]] = []
+    monkeypatch.setattr(
+        cli_parity,
+        "run_cli_command",
+        lambda _console, args, **_kwargs: delegated.append(args) or True,
+    )
+    console, _buf = _capture()
+
+    dispatch_slash("/guardrails --help", Session(), console, policy_precleared=True)
+
+    assert delegated == [["guardrails", "--help"]]
+
+
 def test_run_action_tool_turn_handles_unknown_literal_slash_before_tool_validation() -> None:
     session = Session()
     console, buf = _capture()

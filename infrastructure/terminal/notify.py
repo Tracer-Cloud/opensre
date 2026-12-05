@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 from config.constants import SOUND_NOTIFICATIONS_ENV, TERM_PROGRAM_ENV
-from config.constants.terminal_host import APPLE_TERMINAL_PROGRAM
+from config.constants.terminal_host import APPLE_TERMINAL_PROGRAM, GHOSTTY_PROGRAM, ITERM_PROGRAM
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
@@ -27,11 +27,11 @@ _TRUTHY = {"1", "true", "yes", "on"}
 # this window is frontmost (another window of iTerm/Code/… may be).
 _TERM_PROGRAM_APP = {
     APPLE_TERMINAL_PROGRAM: "Terminal",
-    "iTerm.app": "iTerm2",
+    ITERM_PROGRAM: "iTerm2",
     "vscode": "Code",
     "WarpTerminal": "Warp",
     "Hyper": "Hyper",
-    "ghostty": "Ghostty",
+    GHOSTTY_PROGRAM: "Ghostty",
     "WezTerm": "WezTerm",
     "kitty": "kitty",
     "alacritty": "Alacritty",

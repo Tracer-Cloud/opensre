@@ -5,6 +5,7 @@ from __future__ import annotations
 import shlex
 
 from config.command_inputs import needs_command_input
+from config.slash_help import is_help_request
 from surfaces.interactive_shell.session import Session
 from surfaces.shared.terminal.components.choice_menu import repl_tty_interactive
 
@@ -152,6 +153,9 @@ def turn_needs_exclusive_stdin(text: str, _session: Session) -> bool:
     if name == "/cron" and len(args) >= 2 and args[0] == "run" and "--help" not in args:
         return False
     if name in _WAIT_FOR_COMPLETION_COMMANDS or name in _EXCLUSIVE_STDIN_COMMANDS:
+        return True
+    # A help request prints the command's help table.
+    if is_help_request(args):
         return True
     if name == "/theme":
         return True
