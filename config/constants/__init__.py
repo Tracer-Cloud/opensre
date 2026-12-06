@@ -363,6 +363,15 @@ if TYPE_CHECKING:
     from config.constants.coding_agent import (
         CODING_AGENT_SANDBOX_HOST as CODING_AGENT_SANDBOX_HOST,
     )
+    from config.constants.coding_agent import (
+        PI_AGENT_DIR_ENV as PI_AGENT_DIR_ENV,
+    )
+    from config.constants.coding_agent import (
+        PI_CODING_AGENT_DIR_ENV as PI_CODING_AGENT_DIR_ENV,
+    )
+    from config.constants.coding_agent import (
+        PI_CONFIG_DIR_ENV as PI_CONFIG_DIR_ENV,
+    )
     from config.constants.control_plane_env import (
         CONTROL_PLANE_SECRET_ENV_NAMES as CONTROL_PLANE_SECRET_ENV_NAMES,
     )

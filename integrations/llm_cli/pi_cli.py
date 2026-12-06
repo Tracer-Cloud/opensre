@@ -48,6 +48,11 @@ import json
 import os
 from pathlib import Path
 
+from config.constants.coding_agent import (
+    PI_AGENT_DIR_ENV,
+    PI_CODING_AGENT_DIR_ENV,
+    PI_CONFIG_DIR_ENV,
+)
 from integrations.llm_cli.base import CLIInvocation, CLIProbe
 from integrations.llm_cli.binary_resolver import (
     candidate_binary_names as _candidate_binary_names,
@@ -81,9 +86,9 @@ def _pi_agent_dir() -> Path:
     ``PI_`` prefix allowlist.
     """
     override = (
-        os.environ.get("PI_CODING_AGENT_DIR", "").strip()
-        or os.environ.get("PI_AGENT_DIR", "").strip()
-        or os.environ.get("PI_CONFIG_DIR", "").strip()
+        os.environ.get(PI_CODING_AGENT_DIR_ENV, "").strip()
+        or os.environ.get(PI_AGENT_DIR_ENV, "").strip()
+        or os.environ.get(PI_CONFIG_DIR_ENV, "").strip()
     )
     if override:
         return Path(override).expanduser()
