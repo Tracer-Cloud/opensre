@@ -7,6 +7,10 @@ from enum import StrEnum
 
 from config.constants.llm import (
     AIMLAPI_API_KEY_ENV,
+    AIMLAPI_CLASSIFICATION_MODEL_ENV,
+    AIMLAPI_MODEL_ENV,
+    AIMLAPI_REASONING_MODEL_ENV,
+    AIMLAPI_TOOLCALL_MODEL_ENV,
     ANTHROPIC_API_KEY_ENV,
     AZURE_OPENAI_API_KEY_ENV,
     AZURE_OPENAI_API_VERSION_ENV,
@@ -131,10 +135,10 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
         label="AI/ML API",
         credential_kind=CredentialKind.API_KEY,
         api_key_env=AIMLAPI_API_KEY_ENV,
-        model_env="AIMLAPI_REASONING_MODEL",
-        legacy_model_env="AIMLAPI_MODEL",
-        toolcall_model_env="AIMLAPI_TOOLCALL_MODEL",
-        classification_model_env="AIMLAPI_CLASSIFICATION_MODEL",
+        model_env=AIMLAPI_REASONING_MODEL_ENV,
+        legacy_model_env=AIMLAPI_MODEL_ENV,
+        toolcall_model_env=AIMLAPI_TOOLCALL_MODEL_ENV,
+        classification_model_env=AIMLAPI_CLASSIFICATION_MODEL_ENV,
         allow_custom_models=True,
     ),
     ProviderSpec(

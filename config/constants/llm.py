@@ -108,6 +108,12 @@ OPEN_SRE_API_KEY_ENV_NAMES: Final[tuple[str, ...]] = (
     CUSTOM_ANTHROPIC_API_KEY_ENV,
 )
 
+# AI/ML API model env names are shared by config, provider metadata, setup, and CLI status.
+AIMLAPI_MODEL_ENV: Final[str] = "AIMLAPI_MODEL"
+AIMLAPI_REASONING_MODEL_ENV: Final[str] = "AIMLAPI_REASONING_MODEL"
+AIMLAPI_CLASSIFICATION_MODEL_ENV: Final[str] = "AIMLAPI_CLASSIFICATION_MODEL"
+AIMLAPI_TOOLCALL_MODEL_ENV: Final[str] = "AIMLAPI_TOOLCALL_MODEL"
+
 # Custom model env-var names: a single ``*_MODEL`` shortcut that fills every
 # tier, plus explicit per-tier overrides. Named here so config, the provider
 # catalog, and the wizard never re-spell them as string literals.

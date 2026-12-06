@@ -190,6 +190,35 @@ def test_provider_catalog_and_wizard_share_the_same_azure_constants() -> None:
     assert spec.api_version_env == option.api_version_env == llm.AZURE_OPENAI_API_VERSION_ENV
 
 
+def test_aimlapi_model_env_names_are_shared_constants() -> None:
+    """The provider spec and wizard use the re-exported AI/ML API env names."""
+    from config.constants import (
+        AIMLAPI_CLASSIFICATION_MODEL_ENV,
+        AIMLAPI_MODEL_ENV,
+        AIMLAPI_REASONING_MODEL_ENV,
+        AIMLAPI_TOOLCALL_MODEL_ENV,
+    )
+    from config.llm_auth.provider_catalog import require_provider_spec
+    from surfaces.shared.llm_setup.catalog import SUPPORTED_PROVIDERS
+
+    assert AIMLAPI_MODEL_ENV == "AIMLAPI_MODEL"
+    assert AIMLAPI_REASONING_MODEL_ENV == "AIMLAPI_REASONING_MODEL"
+    assert AIMLAPI_CLASSIFICATION_MODEL_ENV == "AIMLAPI_CLASSIFICATION_MODEL"
+    assert AIMLAPI_TOOLCALL_MODEL_ENV == "AIMLAPI_TOOLCALL_MODEL"
+
+    spec = require_provider_spec("aimlapi")
+    (option,) = [opt for opt in SUPPORTED_PROVIDERS if opt.value == "aimlapi"]
+
+    assert spec.model_env == option.model_env == AIMLAPI_REASONING_MODEL_ENV
+    assert spec.legacy_model_env == option.legacy_model_env == AIMLAPI_MODEL_ENV
+    assert spec.toolcall_model_env == option.toolcall_model_env == AIMLAPI_TOOLCALL_MODEL_ENV
+    assert (
+        spec.classification_model_env
+        == option.classification_model_env
+        == AIMLAPI_CLASSIFICATION_MODEL_ENV
+    )
+
+
 def test_custom_gateway_env_var_names_are_the_infra_contract() -> None:
     """Pin the custom OpenAI-/Anthropic-compatible gateway env-var names."""
     from config.constants import llm

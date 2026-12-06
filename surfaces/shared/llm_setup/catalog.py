@@ -8,6 +8,10 @@ from enum import StrEnum
 
 from config.constants.llm import (
     AIMLAPI_API_KEY_ENV,
+    AIMLAPI_CLASSIFICATION_MODEL_ENV,
+    AIMLAPI_MODEL_ENV,
+    AIMLAPI_REASONING_MODEL_ENV,
+    AIMLAPI_TOOLCALL_MODEL_ENV,
     AZURE_OPENAI_API_KEY_ENV,
     AZURE_OPENAI_API_VERSION_ENV,
     AZURE_OPENAI_BASE_URL_ENV,
@@ -676,12 +680,12 @@ SUPPORTED_PROVIDERS = (
         label="AI/ML API",
         group="Hosted providers",
         api_key_env=AIMLAPI_API_KEY_ENV,
-        model_env="AIMLAPI_REASONING_MODEL",
+        model_env=AIMLAPI_REASONING_MODEL_ENV,
         default_model=AIMLAPI_REASONING_MODEL,
         models=AIMLAPI_MODELS,
-        legacy_model_env="AIMLAPI_MODEL",
-        toolcall_model_env="AIMLAPI_TOOLCALL_MODEL",
-        classification_model_env="AIMLAPI_CLASSIFICATION_MODEL",
+        legacy_model_env=AIMLAPI_MODEL_ENV,
+        toolcall_model_env=AIMLAPI_TOOLCALL_MODEL_ENV,
+        classification_model_env=AIMLAPI_CLASSIFICATION_MODEL_ENV,
         allow_custom_models=True,
     ),
     ProviderOption(
