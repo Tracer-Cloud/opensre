@@ -345,6 +345,7 @@ from integrations.registry import (
 )
 from integrations.remote_record_policy import is_remote_record, remote_credentials
 from integrations.rocketchat import classify as _classify_rocketchat
+from integrations.mattermost import classify as _classify_mattermost
 from integrations.sentry import build_sentry_config
 from integrations.sentry import classify as _classify_sentry
 from integrations.sentry_mcp import DEFAULT_SENTRY_MCP_URL, build_sentry_mcp_config
@@ -515,6 +516,7 @@ _CLASSIFIERS: dict[str, _ClassifyFn] = {
     "discord": _classify_discord,
     "telegram": _classify_telegram,
     "rocketchat": _classify_rocketchat,
+    "mattermost": _classify_mattermost,
     "buzz": _classify_buzz,
     "slack": _classify_slack,
     "whatsapp": _classify_whatsapp,

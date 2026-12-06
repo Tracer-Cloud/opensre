@@ -226,6 +226,14 @@ _BUILTIN_SPECS: tuple[IntegrationSpec, ...] = (
         verify_order=55,
     ),
     IntegrationSpec(
+        service="mattermost",
+        aliases=("mattermost",),
+        has_verifier=True,
+        direct_effective=True,
+        setup_order=42,
+        verify_order=56,
+    ),
+    IntegrationSpec(
         service="buzz",
         has_verifier=True,
         direct_effective=True,

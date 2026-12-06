@@ -283,6 +283,12 @@ def _setup_discord() -> None:
     _run_spec_setup(DISCORD_SETUP)
 
 
+def _setup_mattermost() -> None:
+    from integrations.mattermost.setup import MATTERMOST_SETUP
+
+    _run_spec_setup(MATTERMOST_SETUP)
+
+
 def _run_spec_setup(
     spec: IntegrationSetupSpec,
     *,
@@ -590,6 +596,7 @@ def _setup_azure_sql() -> None:
 
 
 _HANDLERS["azure_sql"] = _setup_azure_sql
+_HANDLERS["mattermost"] = _setup_mattermost
 
 
 def setup_services() -> tuple[str, ...]:

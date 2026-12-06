@@ -1218,3 +1218,23 @@ class KubernetesIntegrationConfig(StrictConfigModel):
     @property
     def is_configured(self) -> bool:
         return bool(self.kubeconfig or self.kubeconfig_path)
+
+
+class MattermostConfig(StrictConfigModel):
+    server_url: str = ""
+    auth_token: str = ""
+    webhook_url: str = ""
+    default_channel: str | None = None
+
+    @field_validator("server_url", mode="before")
+    @classmethod
+    def _normalize_server_url(cls, value: object) -> str:
+        value = str(value or "").strip().rstrip("/")
+        if value and not value.startswith(("http://", "https://")):
+            raise ValueError("server_url must start with http:// or https://")
+        return value
+
+    @field_validator("auth_token", "webhook_url", mode="before")
+    @classmethod
+    def _strip_credentials(cls, value: object) -> str:
+        return str(value or "").strip()

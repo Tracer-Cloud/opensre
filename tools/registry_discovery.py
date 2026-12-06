@@ -34,6 +34,7 @@ INTEGRATION_TOOL_PACKAGES: tuple[str, ...] = (
     "integrations.betterstack.tools",
     "integrations.bitbucket.tools",
     "integrations.buzz.tools",
+    "integrations.mattermost.tools",
     "integrations.clickhouse.tools",
     "integrations.cloudtrail.tools",
     "integrations.cloudwatch.tools",
