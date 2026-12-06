@@ -49,12 +49,52 @@ def test_detect_logged_in_via_auth_json(
         '{"anthropic": {"type": "oauth", "access": "tok"}}', encoding="utf-8"
     )
 
+    with patch.dict(os.environ, {"PI_CODING_AGENT_DIR": str(agent_dir)}, clear=True):
+        probe = PiAdapter().detect()
+
+    assert probe.installed is True
+    assert probe.logged_in is True
+    assert str(agent_dir / "auth.json") in probe.detail
+
+
+@patch(_PROBE, return_value=("pi 0.5.0", None))
+@patch(_WHICH, return_value="/usr/bin/pi")
+def test_detect_prefers_pi_coding_agent_dir_over_legacy_override(
+    _mock_which: MagicMock, _mock_probe: MagicMock, tmp_path: Path
+) -> None:
+    coding_dir = tmp_path / "coding-agent"
+    coding_dir.mkdir()
+    (coding_dir / "auth.json").write_text('{"openai": {"type": "api_key"}}', encoding="utf-8")
+    legacy_dir = tmp_path / "legacy-empty"
+    legacy_dir.mkdir()
+
+    with patch.dict(
+        os.environ,
+        {"PI_CODING_AGENT_DIR": str(coding_dir), "PI_AGENT_DIR": str(legacy_dir)},
+        clear=True,
+    ):
+        probe = PiAdapter().detect()
+
+    assert probe.installed is True
+    assert probe.logged_in is True
+    assert str(coding_dir / "auth.json") in probe.detail
+
+
+@patch(_PROBE, return_value=("pi 0.5.0", None))
+@patch(_WHICH, return_value="/usr/bin/pi")
+def test_detect_falls_back_to_legacy_pi_agent_dir(
+    _mock_which: MagicMock, _mock_probe: MagicMock, tmp_path: Path
+) -> None:
+    agent_dir = tmp_path / "legacy"
+    agent_dir.mkdir()
+    (agent_dir / "auth.json").write_text('{"anthropic": {"type": "oauth"}}', encoding="utf-8")
+
     with patch.dict(os.environ, {"PI_AGENT_DIR": str(agent_dir)}, clear=True):
         probe = PiAdapter().detect()
 
     assert probe.installed is True
     assert probe.logged_in is True
-    assert "auth.json" in probe.detail
+    assert str(agent_dir / "auth.json") in probe.detail
 
 
 @patch(_PROBE, return_value=("pi 0.5.0", None))
@@ -125,15 +165,52 @@ def test_detect_binary_missing(_mock_which: MagicMock, _mock_fallbacks: MagicMoc
 @patch(_WHICH, return_value="/usr/bin/pi")
 def test_build_print_mode_and_model_flag(_mock_which: MagicMock) -> None:
     inv = PiAdapter().build(prompt="hello", model="google/gemini-2.5-flash-lite", workspace="")
-    assert inv.stdin is None
-    assert inv.argv[0] == "/usr/bin/pi"
-    assert "-p" in inv.argv
-    assert "hello" in inv.argv
-    assert "--model" in inv.argv
-    idx = inv.argv.index("--model")
-    assert inv.argv[idx + 1] == "google/gemini-2.5-flash-lite"
+    assert inv.stdin == "hello"
+    assert inv.argv == (
+        "/usr/bin/pi",
+        "-p",
+        "--no-session",
+        "--model",
+        "google/gemini-2.5-flash-lite",
+    )
     assert inv.env is not None and inv.env.get("NO_COLOR") == "1"
     assert inv.cwd == os.getcwd()
+
+
+@patch(_WHICH, return_value="/usr/bin/pi")
+@pytest.mark.parametrize("prompt", ["-leading-dash", "--double-dash", "@/etc/hosts"])
+def test_build_sends_special_prompts_via_stdin_not_argv(
+    _mock_which: MagicMock, prompt: str
+) -> None:
+    inv = PiAdapter().build(prompt=prompt, model=None, workspace="")
+    assert inv.stdin == prompt
+    assert prompt not in inv.argv
+    assert inv.argv == ("/usr/bin/pi", "-p", "--no-session")
+
+
+@patch(_WHICH, return_value="/usr/bin/pi")
+@pytest.mark.parametrize("effort", ["off", "minimal", "low", "medium", "high", "xhigh", "max"])
+def test_build_passes_thinking_flag_for_valid_reasoning_effort(
+    _mock_which: MagicMock, effort: str
+) -> None:
+    inv = PiAdapter().build(
+        prompt="hello",
+        model="anthropic/claude-sonnet-4-5",
+        workspace="",
+        reasoning_effort=f" {effort.upper()} ",
+    )
+    assert "--thinking" in inv.argv
+    idx = inv.argv.index("--thinking")
+    assert inv.argv[idx + 1] == effort
+
+
+@patch(_WHICH, return_value="/usr/bin/pi")
+@pytest.mark.parametrize("effort", [None, "", "  ", "turbo"])
+def test_build_omits_thinking_flag_when_unset_or_invalid(
+    _mock_which: MagicMock, effort: str | None
+) -> None:
+    inv = PiAdapter().build(prompt="hello", model=None, workspace="", reasoning_effort=effort)
+    assert "--thinking" not in inv.argv
 
 
 @patch(_WHICH, return_value="/usr/bin/pi")
@@ -223,6 +300,10 @@ def test_cli_backed_client_invoke_forwards_pi_env(
         resp = client.invoke("hello")
 
     assert resp.content == "answer"
+    cmd = mock_run.call_args.args[0]
+    assert "--no-session" in cmd
+    assert "hello" not in cmd
+    assert "hello" in mock_run.call_args.kwargs["input"]
     env = mock_run.call_args.kwargs["env"]
     assert env["GEMINI_API_KEY"] == "sk-gemini"
     assert env["NO_COLOR"] == "1"
