@@ -120,7 +120,7 @@ def run_pi_coding_task(
         )
 
     prompt = build_guarded_task_prompt(task, agent_label="the Pi coding agent")
-    argv: list[str] = [binary, "-p", prompt]
+    argv: list[str] = [binary, "-p", "--no-session"]
     resolved_model = (model or "").strip()
     if resolved_model:
         argv.extend(["--model", resolved_model])
@@ -130,6 +130,7 @@ def run_pi_coding_task(
         cwd=ws,
         env=build_cli_subprocess_env(_pi_subprocess_env()),
         timeout_sec=timeout_sec,
+        stdin=prompt,
     )
     if outcome.spawn_error:
         return PiCodingResult(success=False, summary="", returncode=-1, error=outcome.spawn_error)

@@ -8,12 +8,15 @@ mode (no TTY, no approval prompts).
 
 Env vars
 --------
-PI_BIN     Optional explicit path to the ``pi`` binary. Blank or non-runnable
-           paths are ignored; PATH + fallbacks still apply.
-PI_MODEL   Optional model override in Pi's ``provider/model`` form
-           (e.g. ``google/gemini-2.5-flash-lite``, ``anthropic/claude-haiku``).
-           Unset or empty → omit ``--model`` and the CLI's configured default
-           applies. Registered as ``model_env_key`` in ``registry.py``.
+PI_BIN               Optional explicit path to the ``pi`` binary. Blank or
+                     non-runnable paths are ignored; PATH + fallbacks still apply.
+PI_MODEL             Optional model override in Pi's ``provider/model`` form
+                     (e.g. ``google/gemini-2.5-flash-lite``, ``anthropic/claude-haiku``).
+                     Unset or empty → omit ``--model`` and the CLI's configured
+                     default applies. Registered as ``model_env_key`` in ``registry.py``.
+PI_CODING_AGENT_DIR  Optional Pi agent directory override (defaults to
+                     ``~/.pi/agent``). Legacy ``PI_AGENT_DIR`` and
+                     ``PI_CONFIG_DIR`` remain accepted as fallbacks.
 
 Per-provider API keys (``ANTHROPIC_API_KEY``, ``OPENAI_API_KEY``,
 ``GEMINI_API_KEY``, …) are forwarded to the Pi subprocess via
@@ -45,6 +48,11 @@ import json
 import os
 from pathlib import Path
 
+from config.constants.coding_agent import (
+    PI_AGENT_DIR_ENV,
+    PI_CODING_AGENT_DIR_ENV,
+    PI_CONFIG_DIR_ENV,
+)
 from integrations.llm_cli.base import CLIInvocation, CLIProbe
 from integrations.llm_cli.binary_resolver import (
     candidate_binary_names as _candidate_binary_names,
@@ -66,21 +74,33 @@ from integrations.llm_cli.semver_utils import parse_semver_three_part
 
 _PROBE_TIMEOUT_SEC = 8.0
 _AUTH_HINT = "Run `pi` then `/login`, or export a provider API key (e.g. GEMINI_API_KEY)."
+_PI_THINKING_LEVELS = frozenset({"off", "minimal", "low", "medium", "high", "xhigh", "max"})
 
 
 def _pi_agent_dir() -> Path:
-    """Return Pi's agent config dir, honoring ``PI_AGENT_DIR`` / ``PI_CONFIG_DIR``.
+    """Return Pi's agent config dir, honoring ``PI_CODING_AGENT_DIR``.
 
-    Defaults to ``~/.pi/agent`` (where Pi stores ``auth.json``). The override env
-    var names are best-effort; whatever ``PI_*`` dir var Pi uses is also forwarded
-    to the subprocess via the ``PI_`` prefix allowlist.
+    Defaults to ``~/.pi/agent`` (where Pi stores ``auth.json``). Falls back to
+    the legacy ``PI_AGENT_DIR`` / ``PI_CONFIG_DIR`` names for backward
+    compatibility; ``PI_*`` vars are forwarded to the subprocess via the
+    ``PI_`` prefix allowlist.
     """
     override = (
-        os.environ.get("PI_AGENT_DIR", "").strip() or os.environ.get("PI_CONFIG_DIR", "").strip()
+        os.environ.get(PI_CODING_AGENT_DIR_ENV, "").strip()
+        or os.environ.get(PI_AGENT_DIR_ENV, "").strip()
+        or os.environ.get(PI_CONFIG_DIR_ENV, "").strip()
     )
     if override:
         return Path(override).expanduser()
     return Path.home() / ".pi" / "agent"
+
+
+def _resolve_pi_thinking_level(reasoning_effort: str | None) -> str | None:
+    """Return a valid Pi ``--thinking`` value from *reasoning_effort*, else None."""
+    normalized = (reasoning_effort or "").strip().lower()
+    if normalized in _PI_THINKING_LEVELS:
+        return normalized
+    return None
 
 
 def _has_provider_api_key() -> str | None:
@@ -118,9 +138,9 @@ def _auth_json_has_credentials() -> tuple[bool | None, str]:
     # means the user has logged in or stored a key. Be permissive about the exact
     # schema (it may evolve) — presence of content is the signal.
     if isinstance(data, dict) and any(data.values()):
-        return True, "Authenticated via ~/.pi/agent/auth.json (pi /login)."
+        return True, f"Authenticated via {auth_path} (pi /login)."
     if isinstance(data, list) and data:
-        return True, "Authenticated via ~/.pi/agent/auth.json (pi /login)."
+        return True, f"Authenticated via {auth_path} (pi /login)."
     return False, f"No credential entries in {auth_path}. {_AUTH_HINT}"
 
 
@@ -212,10 +232,6 @@ class PiAdapter:
         workspace: str,
         reasoning_effort: str | None = None,
     ) -> CLIInvocation:
-        # Pi print mode has no reasoning-effort flag (thinking level is part of
-        # the model string, e.g. ``sonnet:high``); accept the param for protocol
-        # parity and discard it.
-        _ = reasoning_effort
         binary = self._resolve_binary()
         if not binary:
             raise RuntimeError(
@@ -225,26 +241,31 @@ class PiAdapter:
         ws = (workspace or "").strip()
         cwd = str(Path(ws).expanduser()) if ws else os.getcwd()
 
-        # ``pi -p PROMPT`` runs a single non-interactive turn (no TTY) and prints
-        # the model's answer to stdout for parse(). Prompt is passed as an argv
-        # arg (the documented print-mode form). Pi keeps its default tools and
-        # context-file (AGENTS.md / CLAUDE.md) discovery enabled, matching the
-        # other default-agent CLI adapters (claude-code, opencode, gemini-cli).
+        # ``pi -p --no-session`` runs a single ephemeral non-interactive turn
+        # (no TTY, no session JSONL written to disk) and prints the answer to
+        # stdout for parse(). Piped stdin avoids OS argv limits on large ReAct
+        # prompts and stops leading ``-`` / ``@`` text from being parsed as
+        # options or file attachments. Pi keeps its default tools and context
+        # discovery enabled, matching the other default-agent CLI adapters.
         argv: list[str] = [
             binary,
             "-p",
-            prompt,
+            "--no-session",
         ]
 
         resolved_model = (model or "").strip()
         if resolved_model:
             argv.extend(["--model", resolved_model])
 
+        thinking_level = _resolve_pi_thinking_level(reasoning_effort)
+        if thinking_level:
+            argv.extend(["--thinking", thinking_level])
+
         env = _pi_env_overrides()
 
         return CLIInvocation(
             argv=tuple(argv),
-            stdin=None,
+            stdin=prompt,
             cwd=cwd,
             env=env,
             timeout_sec=self.default_exec_timeout_sec,

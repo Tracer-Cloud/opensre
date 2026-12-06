@@ -88,12 +88,32 @@ def test_verify_pi_coding_not_authed(mock_cls: MagicMock) -> None:
 # client — git goes through integrations.git.local (subprocess.run); the pi
 # process goes through agent_exec's Popen, so the two are mocked separately.
 # --------------------------------------------------------------------------- #
+class _RecordingStdin:
+    """In-memory stdin pipe that preserves written text after ``close()``."""
+
+    def __init__(self) -> None:
+        self.chunks: list[str] = []
+        self.closed = False
+
+    def write(self, data: str) -> int:
+        self.chunks.append(data)
+        return len(data)
+
+    def close(self) -> None:
+        self.closed = True
+
+    @property
+    def text(self) -> str:
+        return "".join(self.chunks)
+
+
 class _FakePopen:
     """Minimal Popen stand-in: drainable stdout/stderr pipes + poll/wait."""
 
     def __init__(
         self, *, stdout: str = "", stderr: str = "", returncode: int = 0, hang: bool = False
     ) -> None:
+        self.stdin = _RecordingStdin()
         self.stdout = io.StringIO(stdout)
         self.stderr = io.StringIO(stderr)
         self._rc, self._hang = returncode, hang
@@ -141,9 +161,10 @@ def test_run_pi_coding_task_success_captures_diff(
     _mock_resolve: MagicMock, mock_run: MagicMock, mock_popen: MagicMock, tmp_path: Path
 ) -> None:
     mock_run.side_effect = _git_run_side_effect()
-    mock_popen.return_value = _FakePopen(stdout="Edited foo.py to fix the bug.\n", returncode=0)
+    fake_proc = _FakePopen(stdout="Edited foo.py to fix the bug.\n", returncode=0)
+    mock_popen.return_value = fake_proc
     result = run_pi_coding_task(
-        "fix the bug",
+        "-fix the bug @file.txt",
         workspace=str(tmp_path),
         model="anthropic/claude-haiku-4-5",
         timeout_sec=60,
@@ -154,11 +175,19 @@ def test_run_pi_coding_task_success_captures_diff(
     assert "diff --git" in result.diff
     assert "Edited foo.py" in result.summary
     assert result.error is None
-    # the pi process carried the model flag and ran in the workspace
+    # the pi process stays ephemeral, takes the guarded prompt via stdin, and runs in the workspace
     argv = mock_popen.call_args.args[0]
-    assert argv[0] == "/usr/bin/pi"
-    assert "--model" in argv
+    assert argv == [
+        "/usr/bin/pi",
+        "-p",
+        "--no-session",
+        "--model",
+        "anthropic/claude-haiku-4-5",
+    ]
+    assert mock_popen.call_args.kwargs["stdin"] is subprocess.PIPE
     assert mock_popen.call_args.kwargs["cwd"] == str(tmp_path)
+    assert "-fix the bug @file.txt" in fake_proc.stdin.text
+    assert fake_proc.stdin.closed is True
 
 
 @patch(_RESOLVE, return_value=None)

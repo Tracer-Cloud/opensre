@@ -10,6 +10,7 @@ import pytest
 from config.llm_reasoning_effort import (
     ReasoningEffort,
     ReasoningEffortChoice,
+    applied_reasoning_effort,
     apply_reasoning_effort,
     describe_reasoning_effort_default,
     display_reasoning_effort,
@@ -17,6 +18,7 @@ from config.llm_reasoning_effort import (
     infer_reasoning_effort_default,
     model_default_reasoning_effort,
     parse_reasoning_effort,
+    provider_supports_reasoning_effort,
     resolve_reasoning_effort,
     runtime_reasoning_effort,
 )
@@ -135,3 +137,9 @@ def test_describe_reasoning_effort_default_for_unsupported_provider() -> None:
         describe_reasoning_effort_default("anthropic", "claude-opus-4-7")
         == "anthropic does not use reasoning-effort overrides"
     )
+
+
+def test_pi_provider_supports_reasoning_effort() -> None:
+    assert provider_supports_reasoning_effort("pi") is True
+    assert applied_reasoning_effort("pi", "anthropic/claude-sonnet-4-5", "high") == "high"
+    assert applied_reasoning_effort("pi", "anthropic/claude-sonnet-4-5", "max") == "xhigh"
