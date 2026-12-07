@@ -252,8 +252,8 @@ class ClaudeCodeAdapter:
     binary_env_key = "CLAUDE_CODE_BIN"
     install_hint = "npm i -g @anthropic-ai/claude-code"
     auth_hint = _AUTH_HINT.removesuffix(".")
-    # Both invocation flags are documented by Claude Code v2.1.234; use this
-    # conservative, verified floor rather than guessing an earlier release.
+    # The CLI reference documents both invocation flags by v2.1.234.
+    # Keep this conservative floor until an earlier compatible release is verified.
     min_version: str | None = "2.1.234"
     default_exec_timeout_sec = _DEFAULT_EXEC_TIMEOUT_SEC
 
