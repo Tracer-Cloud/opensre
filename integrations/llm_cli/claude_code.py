@@ -58,7 +58,7 @@ from integrations.llm_cli.env_overrides import (
 )
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
-from integrations.llm_cli.semver_utils import parse_semver_three_part
+from integrations.llm_cli.semver_utils import parse_semver_three_part, semver_to_tuple
 from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
 from integrations.llm_cli.timeout_utils import resolve_timeout_from_env
 
@@ -252,7 +252,9 @@ class ClaudeCodeAdapter:
     binary_env_key = "CLAUDE_CODE_BIN"
     install_hint = "npm i -g @anthropic-ai/claude-code"
     auth_hint = _AUTH_HINT.removesuffix(".")
-    min_version: str | None = None
+    # Both invocation flags are documented by Claude Code v2.1.234; use this
+    # conservative, verified floor rather than guessing an earlier release.
+    min_version: str | None = "2.1.234"
     default_exec_timeout_sec = _DEFAULT_EXEC_TIMEOUT_SEC
 
     def _resolve_binary(self) -> str | None:
@@ -277,6 +279,16 @@ class ClaudeCodeAdapter:
             )
 
         version = parse_semver_three_part(version_output or "")
+        upgrade_note = ""
+        if (
+            self.min_version
+            and version
+            and semver_to_tuple(version) < semver_to_tuple(self.min_version)
+        ):
+            upgrade_note = (
+                f" Claude Code {version} is below tested minimum {self.min_version}; "
+                f"upgrade: {self.install_hint}@latest"
+            )
         logged_in, auth_detail = _classify_claude_code_auth(binary_path=binary_path)
         auth_env_source = _anthropic_auth_env_source()
         if logged_in is not True and auth_env_source:
@@ -287,7 +299,7 @@ class ClaudeCodeAdapter:
             version=version,
             logged_in=logged_in,
             bin_path=binary_path,
-            detail=auth_detail,
+            detail=auth_detail + upgrade_note,
         )
 
     def detect(self) -> CLIProbe:
