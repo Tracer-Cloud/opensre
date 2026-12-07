@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -209,6 +210,107 @@ def test_wait_for_branch_checks_times_out_when_no_runs_register() -> None:
 
     assert result.state is CheckState.TIMED_OUT
     assert result.check_names == ()
+
+
+def test_wait_for_branch_checks_ignores_release_run_that_follows_ci() -> None:
+    # A release that CI's completion starts (workflow_run) and a scheduled run on
+    # the same commit do not verify the push: neither the runs nor their jobs may
+    # hold the verdict once the push's own runs have passed.
+    runs = {
+        "runs": [
+            {
+                "databaseId": 1,
+                "name": "CI",
+                "workflowName": "CI",
+                "event": "push",
+                "status": "completed",
+                "conclusion": "success",
+            },
+            {
+                "databaseId": 2,
+                "name": "Release",
+                "workflowName": "Release",
+                "event": "workflow_run",
+                "status": "in_progress",
+                "conclusion": "",
+            },
+            {
+                "databaseId": 3,
+                "name": "Auto-merge",
+                "workflowName": "Auto-merge",
+                "event": "schedule",
+                "status": "queued",
+                "conclusion": "",
+            },
+        ]
+    }
+    check_runs = {
+        "check_runs": [
+            {
+                "name": "CI Gate",
+                "status": "completed",
+                "conclusion": "success",
+                "details_url": "https://github.com/Tracer-Cloud/opensre/actions/runs/1/job/10",
+            },
+            {
+                "name": "build-binaries",
+                "status": "in_progress",
+                "conclusion": None,
+                "details_url": "https://github.com/Tracer-Cloud/opensre/actions/runs/2/job/20",
+            },
+        ]
+    }
+
+    with patch(
+        "integrations.github.tools.ci_fix.verification.run_gh_json",
+        side_effect=[runs, check_runs, {"state": "pending", "statuses": []}],
+    ):
+        result = wait_for_branch_checks(
+            _BRANCH_CONTEXT,
+            github_token="tok",
+            expected_head_sha="new-sha",
+            registration_seconds=0,
+            settle_seconds=0,
+            timeout_seconds=0,
+        )
+
+    assert result.state is CheckState.PASSED
+    assert result.check_names == ("CI",)
+
+
+def test_wait_for_branch_checks_ends_when_the_turn_is_stopped() -> None:
+    # A user stop must end the wait at the next poll, not at the verification timeout.
+    in_progress = {
+        "runs": [
+            {"databaseId": 1, "name": "CI", "event": "push", "status": "in_progress"},
+        ]
+    }
+    stop = threading.Event()
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        stop.set()
+
+    with patch(
+        "integrations.github.tools.ci_fix.verification.run_gh_json",
+        return_value=in_progress,
+    ) as run_gh:
+        result = wait_for_branch_checks(
+            _BRANCH_CONTEXT,
+            github_token="tok",
+            expected_head_sha="new-sha",
+            registration_seconds=0,
+            settle_seconds=0,
+            poll_interval_seconds=10,
+            sleep=sleep,
+            is_cancelled=stop.is_set,
+        )
+
+    assert result.state is CheckState.CANCELLED
+    assert result.check_names == ("CI",)
+    assert run_gh.call_count == 1
+    assert sleeps == [10]
 
 
 def test_workflow_runs_state_uses_exact_commit() -> None:

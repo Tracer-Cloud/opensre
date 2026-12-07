@@ -736,6 +736,7 @@ def test_run_ci_fix_success_pushes_existing_pr_branch(
         registration_seconds=DEFAULT_REGISTRATION_SECONDS,
         settle_seconds=DEFAULT_SETTLE_SECONDS,
         poll_interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS,
+        is_cancelled=None,
     )
 
 
@@ -998,6 +999,7 @@ def test_run_ci_fix_branch_target_uses_worktree_and_branch_verification(
         registration_seconds=DEFAULT_REGISTRATION_SECONDS,
         settle_seconds=DEFAULT_SETTLE_SECONDS,
         poll_interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS,
+        is_cancelled=None,
     )
     mock_cleanup.assert_called_once()
 

@@ -9,7 +9,7 @@ from integrations.github.tools.ci_fix.storage.attempts import load_prepared_push
 from integrations.github.tools.ci_fix.verification import CheckState
 
 #: Verification never finished for these records; every settled state is final.
-_RESUMABLE_STATES = frozenset({"", CheckState.TIMED_OUT.value})
+_RESUMABLE_STATES = frozenset({"", CheckState.TIMED_OUT.value, CheckState.CANCELLED.value})
 
 
 def resumed_push(

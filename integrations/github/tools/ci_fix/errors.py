@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 ERR_CONFIRMATION_DENIED = "confirmation_denied"
+ERR_CHECKS_CANCELLED = "checks_cancelled"
+"""The fix was pushed, then the turn was stopped before its checks concluded."""
 ERR_CHECKS_FAILED = "checks_failed"
 ERR_CHECKS_SUPERSEDED = "checks_superseded"
 ERR_CHECKS_TIMEOUT = "checks_timeout"
