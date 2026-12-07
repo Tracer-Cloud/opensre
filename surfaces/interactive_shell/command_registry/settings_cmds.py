@@ -138,7 +138,7 @@ def _cmd_effort(session: Session, console: Console, args: list[str]) -> bool:
         if not provider_supports_reasoning_effort(provider):
             console.print(
                 f"[{DIM}]current provider {provider} ignores this setting; "
-                "switch to openai, codex, or pi to use it.[/]"
+                "switch to openai, codex, claude-code, or pi to use it.[/]"
             )
         return True
 
@@ -156,7 +156,7 @@ def _cmd_effort(session: Session, console: Console, args: list[str]) -> bool:
     if not provider_supports_reasoning_effort(provider):
         console.print(
             f"[{DIM}]current provider {provider} ignores this setting; "
-            "switch to openai, codex, or pi to use it.[/]"
+            "switch to openai, codex, claude-code, or pi to use it.[/]"
         )
     elif effort in {ReasoningEffort.XHIGH, ReasoningEffort.MAX}:
         console.print(

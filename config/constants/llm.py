@@ -28,6 +28,7 @@ OPENSRE_MODEL_SETUP_RESULT_ENV: Final[str] = "OPENSRE_MODEL_SETUP_RESULT"
 REASONING_EFFORT_MODEL_PREFIXES: Final[dict[str, tuple[str, ...]]] = {
     "openai": ("o1", "o3", "o4", "gpt-5", "gpt-6"),
     "codex": ("",),
+    "claude-code": ("",),
     "pi": ("",),
 }
 OPENSRE_SUBSCRIPTION_AUTH_DIR_ENV: Final[str] = "OPENSRE_SUBSCRIPTION_AUTH_DIR"

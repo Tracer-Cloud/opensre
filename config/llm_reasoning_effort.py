@@ -114,7 +114,7 @@ def get_active_reasoning_effort() -> str | None:
 
 def provider_supports_reasoning_effort(provider: str | None) -> bool:
     """Whether the current provider is wired to consume the REPL effort override."""
-    return (provider or "").strip().lower() in {"openai", "codex", "pi"}
+    return (provider or "").strip().lower() in {"openai", "codex", "claude-code", "pi"}
 
 
 def applied_reasoning_effort(
