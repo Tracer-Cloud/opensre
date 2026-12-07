@@ -180,5 +180,5 @@ def build_k8s_clients(
     except Exception:
         _delete_temp_cert(ca_path)
         raise
-    api_client._ca_cert_cleanup = weakref.finalize(api_client, _delete_temp_cert, ca_path)
+    weakref.finalize(api_client, _delete_temp_cert, ca_path)
     return k8s_client.CoreV1Api(api_client), k8s_client.AppsV1Api(api_client)

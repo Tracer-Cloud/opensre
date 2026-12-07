@@ -14,13 +14,14 @@ Supports two auth paths:
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 import yaml
 from kubernetes import client as k8s_client
 from kubernetes import config as k8s_config
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config.config_exception import ConfigException
+from urllib3 import HTTPResponse
 
 from infrastructure.observability.errors.service import capture_service_error
 from integrations.config_models import KubernetesIntegrationConfig
@@ -88,6 +89,12 @@ def _redact_env_values(resource_dict: dict[str, Any]) -> None:
     template_spec = ((spec.get("template") or {}).get("spec")) or {}
     if template_spec:
         _strip_env(template_spec)
+
+
+def _require_metadata(meta: k8s_client.V1ObjectMeta | None) -> k8s_client.V1ObjectMeta:
+    if meta is None:
+        raise ValueError("Kubernetes resource response is missing metadata")
+    return meta
 
 
 class KubernetesClient:
@@ -208,8 +215,10 @@ class KubernetesClient:
             pod_list = core_v1.list_namespaced_pod(namespace=namespace, **kwargs)
             pods = []
             for pod in pod_list.items or []:
-                meta = pod.metadata
+                meta = _require_metadata(pod.metadata)
                 status = pod.status
+                if status is None:
+                    raise ValueError("Pod response is missing status")
                 containers = [
                     {"name": c.name, "ready": c.ready, "restart_count": c.restart_count}
                     for c in (status.container_statuses or [])
@@ -261,8 +270,11 @@ class KubernetesClient:
             # "b'...'" rather than the actual log content (confirmed against
             # kubernetes-client 36.0.3). ``_preload_content=False`` returns the raw
             # urllib3 response so we can decode it correctly ourselves.
-            raw = core_v1.read_namespaced_pod_log(
-                name=pod_name, namespace=namespace, _preload_content=False, **kwargs
+            raw = cast(
+                "HTTPResponse",
+                core_v1.read_namespaced_pod_log(
+                    name=pod_name, namespace=namespace, _preload_content=False, **kwargs
+                ),
             )
             logs = raw.data.decode("utf-8", errors="replace")
             lines = logs.splitlines() if logs else []
@@ -299,9 +311,11 @@ class KubernetesClient:
             dep_list = apps_v1.list_namespaced_deployment(namespace=namespace, limit=limit)
             deployments = []
             for dep in dep_list.items or []:
-                meta = dep.metadata
+                meta = _require_metadata(dep.metadata)
                 spec = dep.spec
                 status = dep.status
+                if status is None:
+                    raise ValueError("Deployment response is missing status")
                 deployments.append(
                     {
                         "name": meta.name,
@@ -387,7 +401,7 @@ class KubernetesClient:
         try:
             core_v1, _, _ = self._get_clients()
             pod = core_v1.read_namespaced_pod(name=pod_name, namespace=namespace)
-            meta = pod.metadata
+            meta = _require_metadata(pod.metadata)
             spec = pod.spec
             status = pod.status
 
@@ -510,7 +524,7 @@ class KubernetesClient:
             node_list = core_v1.list_node(limit=limit)
             nodes = []
             for node in node_list.items or []:
-                meta = node.metadata
+                meta = _require_metadata(node.metadata)
                 status = node.status
                 spec = node.spec
                 nodes.append(
@@ -564,7 +578,7 @@ class KubernetesClient:
             svc_list = core_v1.list_namespaced_service(namespace=namespace, **kwargs)
             services = []
             for svc in svc_list.items or []:
-                meta = svc.metadata
+                meta = _require_metadata(svc.metadata)
                 spec = svc.spec
                 services.append(
                     {
@@ -615,7 +629,7 @@ class KubernetesClient:
             sts_list = apps_v1.list_namespaced_stateful_set(namespace=namespace, limit=limit)
             statefulsets = []
             for sts in sts_list.items or []:
-                meta = sts.metadata
+                meta = _require_metadata(sts.metadata)
                 spec = sts.spec
                 status = sts.status
                 statefulsets.append(
@@ -655,7 +669,7 @@ class KubernetesClient:
             ds_list = apps_v1.list_namespaced_daemon_set(namespace=namespace, limit=limit)
             daemonsets = []
             for ds in ds_list.items or []:
-                meta = ds.metadata
+                meta = _require_metadata(ds.metadata)
                 status = ds.status
                 daemonsets.append(
                     {
@@ -695,7 +709,7 @@ class KubernetesClient:
             ing_list = networking_v1.list_namespaced_ingress(namespace=namespace, limit=limit)
             ingresses = []
             for ing in ing_list.items or []:
-                meta = ing.metadata
+                meta = _require_metadata(ing.metadata)
                 spec = ing.spec
                 status = ing.status
                 rules = []
@@ -767,7 +781,7 @@ class KubernetesClient:
             cm_list = core_v1.list_namespaced_config_map(namespace=namespace, limit=limit)
             configmaps = []
             for cm in cm_list.items or []:
-                meta = cm.metadata
+                meta = _require_metadata(cm.metadata)
                 configmaps.append(
                     {
                         "name": meta.name,
