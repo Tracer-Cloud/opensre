@@ -21,7 +21,7 @@ _PLACEHOLDER = re.compile("\x00(\\d+)\x00")
 _HEADER = re.compile(r"^#{1,6}\s+(.+)$")
 _HRULE = re.compile(r"^(\*{3,}|-{3,}|_{3,})\s*$")
 _LIST_ITEM = re.compile(r"^(\d+\.|[-*+•])\s+(.+)$")
-_TELEGRAM_TAG = re.compile(r"<(?:b|i|u|s|code|pre|a)\b", re.IGNORECASE)
+_TELEGRAM_TAG = re.compile(r"</?(?:b|i|u|s|code|pre|a)(?:\s+[^<>]*)?>", re.IGNORECASE)
 
 
 def looks_like_telegram_html(text: str) -> bool:

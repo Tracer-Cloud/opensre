@@ -149,3 +149,14 @@ def test_padded_bold_strips_inner_spaces() -> None:
 
 def test_dunder_filenames_are_not_eaten_as_bold() -> None:
     assert markdown_to_telegram_html("see __init__.py") == "see __init__.py"
+
+
+def test_comparison_in_fenced_code_is_not_taken_for_html() -> None:
+    out = markdown_to_telegram_html("```\nassert a<b, (a, b)\n```")
+    assert out == "<pre>assert a&lt;b, (a, b)\n</pre>"
+
+
+def test_angle_wrapped_address_is_not_taken_for_html() -> None:
+    text = "Contact <a@example.com> for details"
+    assert looks_like_telegram_html(text) is False
+    assert markdown_to_telegram_html(text) == "Contact &lt;a@example.com&gt; for details"
