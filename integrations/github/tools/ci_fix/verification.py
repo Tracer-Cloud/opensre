@@ -20,7 +20,15 @@ DEFAULT_HEAD_PROPAGATION_SECONDS = 30
 
 _PR_CHECK_FIELDS = "headRefOid,mergeStateStatus,statusCheckRollup"
 _WORKFLOW_RUN_FIELDS = "databaseId,status,conclusion,workflowName"
+_COMMIT_RUN_FIELDS = "databaseId,name,workflowName,event,status,conclusion"
 _WORKFLOW_RUNS_KEY = "runs"
+#: Events that start a workflow on a commit without the push itself: follow-ups
+#: of another run (release, auto-merge), the cron and manual dispatches. Their
+#: runs say nothing about whether the pushed fix works, and a release build can
+#: outlast CI by many minutes.
+_NOT_FROM_PUSH_EVENTS = frozenset(
+    {"repository_dispatch", "schedule", "workflow_dispatch", "workflow_run"}
+)
 #: An Actions check's details link names the workflow run it belongs to.
 _RUN_ID_IN_DETAILS_URL = re.compile(r"/actions/runs/(\d+)")
 _WORKFLOW_RUN_COMPLETED = "completed"
@@ -48,6 +56,8 @@ class CheckState(StrEnum):
     TIMED_OUT = "timed_out"
     SUPERSEDED = "superseded"
     CONFLICTED = "conflicted"
+    CANCELLED = "cancelled"
+    """The turn was stopped before the checks concluded; the fix stays pushed."""
 
 
 @dataclass(frozen=True)
@@ -72,11 +82,13 @@ def wait_for_pr_checks(
     head_propagation_seconds: int = DEFAULT_HEAD_PROPAGATION_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> CheckVerification:
     """Poll until the fix commit's PR checks pass, fail, or time out.
 
     A pushed head GitHub reports as conflicted with its base gets no checks at
     all, so that returns CONFLICTED at once instead of waiting for the timeout.
+    ``is_cancelled`` is the turn's stop flag, read before every poll.
     """
     repo = f"{ctx.owner}/{ctx.repo}"
     started_at = monotonic()
@@ -93,6 +105,8 @@ def wait_for_pr_checks(
     expected_head_seen_at: float | None = None
 
     while True:
+        if _stopped(is_cancelled):
+            return CheckVerification(state=CheckState.CANCELLED, check_names=last_names)
         payload = run_gh_json(
             ["pr", "view", str(ctx.number), "--json", _PR_CHECK_FIELDS],
             repo=repo,
@@ -198,23 +212,41 @@ def wait_for_branch_checks(
     registration_seconds: int = DEFAULT_REGISTRATION_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> CheckVerification:
     """Poll the workflow runs on the pushed branch commit until they pass, fail, or time out.
 
     Branch pushes have no PR rollup, so the pushed commit's own workflow runs
     are the verification signal; runs on a later commit never invalidate them,
-    so there is no SUPERSEDED outcome here.
+    so there is no SUPERSEDED outcome here. Only runs the push started count,
+    plus any run of a workflow the repair targeted: a release or auto-merge
+    run that follows CI is not verification. ``is_cancelled`` is the turn's
+    stop flag, read before every poll.
     """
     repo = f"{ctx.owner}/{ctx.repo}"
     started_at = monotonic()
     deadline = started_at + max(0, timeout_seconds)
+    targeted_workflows = frozenset(
+        check.workflow_name for check in ctx.failing_checks if check.workflow_name
+    )
     first_seen_at: float | None = None
     terminal_signature: tuple[str, ...] = ()
     terminal_since: float | None = None
     last_names: tuple[str, ...] = ()
 
     while True:
-        runs = _commit_runs(repo=repo, github_token=github_token, commit_sha=expected_head_sha)
+        if _stopped(is_cancelled):
+            return CheckVerification(state=CheckState.CANCELLED, check_names=last_names)
+        commit_runs = _commit_runs(
+            repo=repo, github_token=github_token, commit_sha=expected_head_sha
+        )
+        runs: list[dict[str, Any]] = []
+        ignored_run_ids: set[str] = set()
+        for run in commit_runs:
+            if _verifies_push(run, targeted_workflows):
+                runs.append(run)
+            elif run.get("databaseId"):
+                ignored_run_ids.add(str(run["databaseId"]))
         last_names = tuple(_run_name(run) for run in runs)
         now = monotonic()
 
@@ -245,6 +277,7 @@ def wait_for_branch_checks(
                     repo=repo,
                     github_token=github_token,
                     commit_sha=expected_head_sha,
+                    ignored_run_ids=ignored_run_ids,
                 )
                 if external_terminal:
                     run_failing = (_run_name(run) for run in runs if _run_failed(run))
@@ -280,7 +313,7 @@ def _commit_runs(
             "--limit",
             "100",
             "--json",
-            "databaseId,name,status,conclusion",
+            _COMMIT_RUN_FIELDS,
             "--jq",
             f'{{"{_WORKFLOW_RUNS_KEY}": .}}',
         ],
@@ -288,6 +321,23 @@ def _commit_runs(
         github_token=github_token,
     )
     return _check_rows(payload.get(_WORKFLOW_RUNS_KEY))
+
+
+def _verifies_push(run: dict[str, Any], targeted_workflows: frozenset[str]) -> bool:
+    """Whether a workflow run on the pushed commit judges the fix.
+
+    A run the push did not start counts only when its workflow is one the
+    repair set out to fix. A run without an ``event`` field counts.
+    """
+    event = str(run.get("event") or "").strip().lower()
+    if event not in _NOT_FROM_PUSH_EVENTS:
+        return True
+    workflow = str(run.get("workflowName") or run.get("name") or "")
+    return workflow in targeted_workflows
+
+
+def _stopped(is_cancelled: Callable[[], bool] | None) -> bool:
+    return is_cancelled is not None and bool(is_cancelled())
 
 
 _STATUS_FAILED_STATES = frozenset({"ERROR", "FAILURE"})
@@ -300,6 +350,7 @@ def _commit_check_state(
     repo: str,
     github_token: str | None,
     commit_sha: str,
+    ignored_run_ids: Iterable[str] = (),
 ) -> tuple[bool, tuple[str, ...]]:
     """Terminal-ness and failing names across the commit's check runs and statuses.
 
@@ -308,7 +359,8 @@ def _commit_check_state(
     matrices are fully inspected. A pending individual status defers the
     verdict, but the combined ``state`` field is deliberately ignored — GitHub
     reports it as pending for commits with no statuses at all, which would
-    stall verification forever. Returns ``(all_terminal, failing_names)``.
+    stall verification forever. Jobs of ``ignored_run_ids`` (workflow runs that
+    do not verify the push) are left out. Returns ``(all_terminal, failing_names)``.
     """
     checks_payload = run_gh_json(
         [
@@ -323,7 +375,12 @@ def _commit_check_state(
         github_token=github_token,
         repo_flag=False,
     )
-    check_runs = _check_rows(checks_payload.get("check_runs"))
+    ignored = frozenset(ignored_run_ids)
+    check_runs = [
+        run
+        for run in _check_rows(checks_payload.get("check_runs"))
+        if _run_id_of(run) not in ignored
+    ]
     status_payload = run_gh_json(
         [
             "api",
@@ -437,8 +494,13 @@ def _failed_run_ids(
 
 
 def _run_id_of(check: dict[str, Any]) -> str:
-    """The workflow run a check belongs to, read from its details link; "" for non-Actions checks."""
-    match = _RUN_ID_IN_DETAILS_URL.search(str(check.get("detailsUrl") or ""))
+    """The workflow run a check belongs to, read from its details link; "" for non-Actions checks.
+
+    The PR rollup (GraphQL) spells the link ``detailsUrl``; the REST check-runs
+    listing spells it ``details_url``.
+    """
+    details_url = check.get("detailsUrl") or check.get("details_url") or ""
+    match = _RUN_ID_IN_DETAILS_URL.search(str(details_url))
     return match.group(1) if match else ""
 
 

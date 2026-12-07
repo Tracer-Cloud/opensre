@@ -69,7 +69,7 @@ def attach_repair_outcome(output: dict[str, Any], *, operation: str) -> dict[str
     kind = str(output.get("error_kind") or "")
     if kind in _NOTHING_TO_REPAIR:
         status = WorkStatus.NOOP
-    elif kind in {"checks_timeout", "checks_superseded", "timeout"}:
+    elif kind in {"checks_timeout", "checks_superseded", "checks_cancelled", "timeout"}:
         status = WorkStatus.INCOMPLETE
     elif kind in {
         "repo_mismatch",

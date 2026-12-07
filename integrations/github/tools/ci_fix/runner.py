@@ -49,6 +49,7 @@ from integrations.github.tools.ci_fix.context import (
 )
 from integrations.github.tools.ci_fix.decision_marker import report_decision, reported_decision
 from integrations.github.tools.ci_fix.errors import (
+    ERR_CHECKS_CANCELLED,
     ERR_CHECKS_FAILED,
     ERR_CHECKS_SUPERSEDED,
     ERR_CHECKS_TIMEOUT,
@@ -291,6 +292,17 @@ def with_push_output(
                 f"{failing}."
             ),
         }
+    if verification.state is CheckState.CANCELLED:
+        return {
+            **result,
+            "success": False,
+            "error_kind": ERR_CHECKS_CANCELLED,
+            "error": f"Stopped before the post-push {checks_noun} finished.",
+            "response_text": (
+                f"Pushed a CI fix to {push.branch_name}; stopped waiting for its {checks_noun} "
+                "when the turn was stopped."
+            ),
+        }
     if verification.state is CheckState.SUPERSEDED:
         expected = push.head_sha[:12]
         observed = verification.observed_head_sha[:12] or "another commit"
@@ -473,6 +485,7 @@ def run_ci_fix(
         "settle_seconds": settle_seconds,
         "poll_interval_seconds": poll_interval_seconds,
     }
+    is_cancelled = _turn_cancelled(console)
     phases = timer or PhaseTimer()
     with ExitStack() as workspaces:
         # The readiness check and the run of each coding step share one probe sweep.
@@ -545,7 +558,13 @@ def run_ci_fix(
                     restored, CodingResult(success=True, summary="Resumed repair verification")
                 )
                 return _verify_repair(
-                    restored, output, push, github_token, timer=phases, **check_wait
+                    restored,
+                    output,
+                    push,
+                    github_token,
+                    timer=phases,
+                    is_cancelled=is_cancelled,
+                    **check_wait,
                 )
             if not ctx.failing_checks and not ctx.needs_base_merge:
                 return error_output(
@@ -605,7 +624,15 @@ def run_ci_fix(
                 )
         except GitHubCiFixError as exc:
             return push_error_output(output, _reported(ctx, exc, github_token))
-        verified = _verify_repair(ctx, output, push, github_token, timer=phases, **check_wait)
+        verified = _verify_repair(
+            ctx,
+            output,
+            push,
+            github_token,
+            timer=phases,
+            is_cancelled=is_cancelled,
+            **check_wait,
+        )
         if verified.get("checks_state") != CheckState.CONFLICTED.value:
             return verified
         return _merge_after_conflicted_push(
@@ -692,6 +719,13 @@ def _progress_printer(console: Any) -> Progress | None:
     return show
 
 
+def _turn_cancelled(console: Any) -> Callable[[], bool] | None:
+    """The running turn's stop flag, so waiting for checks ends with the turn."""
+    if console is None:
+        return None
+    return lambda: bool(getattr(console, "cancel_requested", False))
+
+
 def _with_base_merged(ctx: CiFixContext) -> CiFixContext:
     """Retarget the coding task at the merged head so the agent knows the base is in."""
     if not ctx.failing_checks:
@@ -768,6 +802,7 @@ def _merge_after_conflicted_push(
         settle_seconds=settle_seconds,
         poll_interval_seconds=poll_interval_seconds,
         timer=phases,
+        is_cancelled=_turn_cancelled(console),
     )
 
 
@@ -781,6 +816,7 @@ def _verify_repair(
     settle_seconds: int = DEFAULT_SETTLE_SECONDS,
     poll_interval_seconds: int = DEFAULT_POLL_INTERVAL_SECONDS,
     timer: PhaseTimer | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     try:
         wait_for_checks = wait_for_branch_checks if ctx.is_branch_target else wait_for_pr_checks
@@ -792,6 +828,7 @@ def _verify_repair(
                 registration_seconds=registration_seconds,
                 settle_seconds=settle_seconds,
                 poll_interval_seconds=poll_interval_seconds,
+                is_cancelled=is_cancelled,
             )
     except GitHubCiFixError as exc:
         return {

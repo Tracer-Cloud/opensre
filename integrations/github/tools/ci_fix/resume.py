@@ -5,11 +5,15 @@ from dataclasses import replace
 from integrations.git import remote_branch_sha
 from integrations.github.tools.ci_fix.context import CiFixContext
 from integrations.github.tools.ci_fix.ship import PushResult
-from integrations.github.tools.ci_fix.storage.attempts import load_prepared_push, repair_key
+from integrations.github.tools.ci_fix.storage.attempts import (
+    PreparedPush,
+    load_prepared_push,
+    repair_key,
+)
 from integrations.github.tools.ci_fix.verification import CheckState
 
 #: Verification never finished for these records; every settled state is final.
-_RESUMABLE_STATES = frozenset({"", CheckState.TIMED_OUT.value})
+_RESUMABLE_STATES = frozenset({"", CheckState.TIMED_OUT.value, CheckState.CANCELLED.value})
 
 
 def resumed_push(
@@ -27,7 +31,7 @@ def resumed_push(
     prepared = load_prepared_push(repair_key(ctx.owner, ctx.repo, target))
     if prepared is None or prepared.checks_state not in _RESUMABLE_STATES:
         return None
-    if ctx.is_branch_target and ctx.head_sha != prepared.source_head_sha:
+    if ctx.is_branch_target and not _branch_awaits_repair(ctx, prepared):
         return None
     if not ctx.is_branch_target and ctx.head_sha != prepared.fix_head_sha:
         return None
@@ -36,3 +40,10 @@ def resumed_push(
         return None
     restored = replace(ctx, head_sha=prepared.source_head_sha, head_branch=prepared.branch_name)
     return restored, PushResult(prepared.branch_name, prepared.fix_head_sha, prepared.changed_files)
+
+
+def _branch_awaits_repair(ctx: CiFixContext, prepared: PreparedPush) -> bool:
+    """A repair branch leaves the target at its source; a direct push moves it to the fix."""
+    if ctx.head_sha == prepared.source_head_sha:
+        return True
+    return prepared.branch_name == ctx.target_branch and ctx.head_sha == prepared.fix_head_sha
