@@ -1,0 +1,66 @@
+---
+title: "Live Skills"
+description: "How OpenSRE keeps its skills catalog current, how to pin a local set, and how to inspect or force an update."
+---
+
+OpenSRE ships a bundled catalog of skills — Markdown cards, plus a few helper
+scripts, that guide how the agent reasons about a task. The catalog can update
+without reinstalling the binary. Each turn binds one catalog snapshot and uses
+it for the whole turn; a newer catalog is picked up when the next turn starts,
+never mid-turn.
+
+## Defaults
+
+| Build | `OPENSRE_SKILLS_AUTO_UPDATE` unset |
+| --- | --- |
+| Release binary | On — background pulls and cached-release activation are enabled |
+| Source checkout (`uv run opensre`, tests) | Off — the cards in the working tree are used unless you opt in |
+
+Set `OPENSRE_SKILLS_AUTO_UPDATE` to override either default:
+
+| Value | Effect |
+| --- | --- |
+| `1`, `true`, `yes`, `on` | Enable background pulls and activation of cached releases |
+| `0`, `false`, `no`, `off` | Disable both. Absent a local override, OpenSRE uses the bundled skills |
+
+Turning auto-update off also stops cached releases from being activated. A
+release you download manually (for example with `opensre skills update`) is
+stored but is not used while auto-update is off.
+
+## Precedence
+
+OpenSRE chooses one catalog per process, in this order:
+
+1. **`OPENSRE_SKILLS_DIR`** — when set to a valid directory, this catalog is used
+   exclusively; pulled and bundled skills are ignored. The directory is re-read
+   when its files change, which makes it the authoring path.
+2. **Newest stored release** — the newest signed release on disk that verifies
+   and fits this binary, used only when auto-update is enabled.
+3. **Bundled skills** — the cards compiled into the binary.
+
+A release is accepted or rejected whole and is never mixed with bundled cards.
+If `OPENSRE_SKILLS_DIR` is set but is not a directory, OpenSRE logs a warning
+and falls back to the default catalog.
+
+## Timing
+
+With auto-update on, a background thread checks for and pulls the latest
+published release roughly every five minutes, with a small jitter. A pull only
+stores the verified release; the running process activates it at the start of
+its next turn. Processes on one machine share the store, so they do not all
+fetch at once.
+
+## Commands
+
+```bash
+opensre skills status
+opensre skills update
+```
+
+| Command | What it does |
+| --- | --- |
+| `opensre skills status` | Show the active catalog (release label, source, skill count), whether auto-update is on, the cached release, when it last checked, and the latest published release. Add the global `--json` flag for machine-readable output. |
+| `opensre skills update` | Pull the latest release now. It applies at the next turn; a turn already running keeps its current catalog. |
+
+In the interactive shell, `/skills` runs the same group. Maintainers publish and
+copy skills with `opensre skills push <name>` and `opensre skills pull <name>`.

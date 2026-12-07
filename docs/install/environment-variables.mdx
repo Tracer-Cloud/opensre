@@ -24,7 +24,7 @@ Want credentials only from the environment, never on disk? Set
 | Variable | Default | Description |
 | --- | --- | --- |
 | `LLM_PROVIDER` | `anthropic` | Which LLM backend to use — see [LLM providers](/platform/llm-providers) |
-| `LLM_MAX_TOKENS` | `4096` | Max tokens for LLM responses |
+| `LLM_MAX_TOKENS` | `25000` | Max tokens for LLM responses; each provider and model may cap the effective value |
 | `OPENSRE_LLM_TRANSPORT` | `sdk` | `sdk` (native SDKs) or `litellm` |
 | `OPENSRE_LLM_NATIVE_STRUCTURED_OUTPUT` |  | Opt-in provider-native structured outputs (`1`/`true`) |
 
@@ -387,6 +387,18 @@ Want credentials only from the environment, never on disk? Set `OPENSRE_DISABLE_
 | `OPENSRE_INTEGRATIONS_STORE_PATH` |  | Override integrations store path |
 
 
+## Live skills
+
+Skills are Markdown cards (plus a few helper scripts) that guide how the agent
+reasons. Release binaries update their skill catalog automatically; source
+checkouts keep the cards in the working tree unless you opt in. Full behavior,
+precedence, and commands: [Live skills](/platform/live-skills).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `OPENSRE_SKILLS_AUTO_UPDATE` | on in release binaries, off in source checkouts | `1`/`true`/`yes`/`on` enables background pulls and cached-release activation; `0`/`false`/`no`/`off` disables both. Manual pulls do not override a disabled setting. |
+| `OPENSRE_SKILLS_DIR` |  | Local skills directory. A valid directory takes exclusive precedence over pulled and bundled skills; an invalid path logs a warning and falls back to the default catalog. |
+
 ## Conversation history
 
 | Variable | Default | Description |
@@ -448,6 +460,8 @@ Mirror conversation history and memory to a user-owned object store. Details: [R
 | --- | --- | --- |
 | `MODE` | `web` | Container entrypoint: `web`, `gateway`, or `scheduler` |
 | `PORT` | `8000` | HTTP port for the web surface |
+| `OPENSRE_GATEWAY_LISTENER_TOKEN` |  | Per-organization bearer token for the gateway's HTTP listener (alert and prompt routes); setting it requires bearer auth from every caller, loopback included. See [HTTP API](/guides/api) |
+| `OPENSRE_ALERT_LISTENER_TOKEN` |  | Legacy fleet-wide token for the same listener; accepted alongside the gateway token |
 | `OPENSRE_HOME` | `~/.opensre` | Host root for scheduler files, gateway state, local configuration, and sessions when `OPENSRE_CONTEXT_ROOT` is unset |
 | `DATABASE_URL` |  | Postgres connection for gateway records shared across replicas; required for Slack Events API unless the single-replica local-dedup escape hatch is enabled |
 | `OPENSRE_SIZE_PROFILE` | `SMALL` | Deployment size profile; default turn caps are `SMALL=1`, `MEDIUM=2`, `LARGE=4` |

@@ -101,6 +101,7 @@
           "platform/masking",
           "platform/interactive-shell-privacy",
           "platform/sessions",
+          "platform/live-skills",
           "platform/principal-scoped-storage",
           "platform/memory",
           "platform/work-management",

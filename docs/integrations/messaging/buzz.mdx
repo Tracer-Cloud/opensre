@@ -29,7 +29,7 @@ Steps 1–3 give you **outbound delivery** for agent-requested messages. To `@me
   buzz-admin generate-key
   ```
 
-  This prints a public key (`npub...`) and a private key (`nsec...` or hex). The private key is what OpenSRE needs — treat it like a password; it's routed to `~/.opensre/credentials.json`, never plain `.env`.
+  This prints a public key (`npub...`) and a private key (`nsec...` or hex). The private key is what OpenSRE needs — treat it like a password; setup saves it to `~/.opensre/credentials.json` and to `.env`.
 - If your relay has `BUZZ_REQUIRE_RELAY_MEMBERSHIP` enabled, the agent's public key must be registered as a relay member before it can post — ask your Buzz admin to add it, or messages will fail silently.
 
 ## Setup
@@ -73,7 +73,7 @@ BUZZ_PATH=buzz
 | Variable | Description |
 | --- | --- |
 | `BUZZ_RELAY_URL` | Buzz relay base URL. Defaults to `http://localhost:3000`. |
-| `BUZZ_PRIVATE_KEY` | Agent's Nostr private key (hex or `nsec1...`). Required. Resolved via env then keyring. |
+| `BUZZ_PRIVATE_KEY` | Agent's Nostr private key (hex or `nsec1...`). Required. Resolved via env then `~/.opensre/credentials.json`. |
 | `BUZZ_DEFAULT_CHANNEL` | Default delivery destination — a channel UUID from `buzz channels list`. Required for delivery. |
 | `BUZZ_AUTH_TAG` | Optional NIP-OA owner-attestation JSON, injected into every signed event. |
 | `BUZZ_PATH` | Override when the `buzz` binary isn't on `PATH`. Defaults to `buzz`. |
@@ -86,13 +86,20 @@ BUZZ_PATH=buzz
 **Credential resolution.** `BUZZ_PRIVATE_KEY` resolves via store → env → `~/.opensre/credentials.json`. The rest (relay URL, default channel, auth tag, binary path) stay plain env / store.
 </Note>
 
+<Note>
+**Storage.** Successful setup writes the private key to both
+`~/.opensre/credentials.json` and `.env`. A failed verification saves neither.
+New `.env` files are created with owner-only permissions where the platform
+supports it.
+</Note>
+
 ## Credentials
 
 1. Build/install the `buzz` CLI.
 2. Generate a keypair with `buzz-admin generate-key`.
 3. Register the public key as a relay member if your relay requires membership.
 4. List channels and copy the destination UUID.
-5. Store the private key via setup (keyring) or `BUZZ_PRIVATE_KEY`.
+5. Store the private key via setup (credentials file and `.env`) or `BUZZ_PRIVATE_KEY`.
 
 ## Buzz tools
 
@@ -198,6 +205,6 @@ This resolves the `buzz` binary, then runs `buzz channels list` against the conf
 
 ## Security
 
-- Treat the Nostr private key like a password; prefer `~/.opensre/credentials.json`.
+- Treat the Nostr private key like a password; setup stores it in `~/.opensre/credentials.json` and `.env` — keep `.env` out of source control.
 - Use a dedicated agent identity for OpenSRE.
 - Do not commit private keys to source control.

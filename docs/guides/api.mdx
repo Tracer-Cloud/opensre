@@ -14,9 +14,18 @@ the application.
 
 ## Authentication
 
+`POST /alerts` accepts either listener token: `OPENSRE_GATEWAY_LISTENER_TOKEN`
+(this organization's own token) or the legacy fleet-wide
+`OPENSRE_ALERT_LISTENER_TOKEN`. Set one and send `Authorization: Bearer <token>`.
+
+Configuring either token requires bearer authentication from every caller,
+loopback included. Tokenless loopback access applies only when neither token is
+set, and even then a request carrying a foreign `Origin` or a non-loopback
+`Host` (a browser page or DNS rebinding) is rejected.
+
 | Routes | Caller | Authentication |
 | --- | --- | --- |
-| `POST /alerts` | Machines (alert sources, CI, schedulers) | Set `OPENSRE_ALERT_LISTENER_TOKEN` and send `Authorization: Bearer <token>`. If unset, only loopback callers are accepted. |
+| `POST /alerts` | Machines (alert sources, CI, schedulers) | Bearer token from `OPENSRE_GATEWAY_LISTENER_TOKEN` or `OPENSRE_ALERT_LISTENER_TOKEN`. With neither set, only loopback callers are accepted, and browser-origin/Host requests are rejected. |
 | `GET /`, `/health`, `/ok`, `/healthz`, `/readyz` | Health probes | None |
 
 ## Health
@@ -44,6 +53,8 @@ curl -X POST "https://<host>/alerts" \
   -d '{"text": "CPU above 90% on checkout-db", "source": "grafana"}'
 ```
 
+The same request works with `OPENSRE_GATEWAY_LISTENER_TOKEN`.
+
 Required field: `text`. Optional fields: `alert_name`, `severity`, `source`,
 `received_at`. Request bodies larger than 1 MiB return `413`.
 
@@ -57,7 +68,7 @@ channel.
 | --- | --- |
 | `202` | Accepted (`POST /alerts`) |
 | `400` | Malformed JSON or missing required fields |
-| `401` | Missing or invalid bearer token |
-| `403` | Non-loopback caller without `OPENSRE_ALERT_LISTENER_TOKEN` |
+| `401` | Missing or invalid bearer token (when a listener token is configured) |
+| `403` | Non-loopback caller with no listener token configured, or a browser-origin/Host request to a tokenless loopback listener |
 | `413` | Alert body larger than 1 MiB |
 | `503` | LLM not configured (`/health`) or gateway not ready (`/readyz`) |
