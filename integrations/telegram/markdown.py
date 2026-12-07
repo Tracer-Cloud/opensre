@@ -21,15 +21,20 @@ _PLACEHOLDER = re.compile("\x00(\\d+)\x00")
 _HEADER = re.compile(r"^#{1,6}\s+(.+)$")
 _HRULE = re.compile(r"^(\*{3,}|-{3,}|_{3,})\s*$")
 _LIST_ITEM = re.compile(r"^(\d+\.|[-*+•])\s+(.+)$")
-# A complete element: ``a<b`` or ``<a@host>`` in plain text must not count as markup.
-_TELEGRAM_ELEMENT = re.compile(
-    r"<(b|i|u|s|code|pre|a)(?:\s[^<>]*)?>.*?</\1>", re.IGNORECASE | re.DOTALL
-)
+_TELEGRAM_TAG = re.compile(r"<(/?)(b|i|u|s|code|pre|a)(?:\s[^<>]*)?>", re.IGNORECASE)
 
 
 def looks_like_telegram_html(text: str) -> bool:
     """Return True when *text* already contains a complete Telegram HTML element."""
-    return bool(_TELEGRAM_ELEMENT.search(text))
+    # A closing tag after its opening tag: ``a<b`` or ``<a@host>`` in plain text is not markup.
+    opened: set[str] = set()
+    for tag in _TELEGRAM_TAG.finditer(text):
+        name = tag.group(2).lower()
+        if not tag.group(1):
+            opened.add(name)
+        elif name in opened:
+            return True
+    return False
 
 
 def render_markdown_as_telegram_html(text: str) -> str:
