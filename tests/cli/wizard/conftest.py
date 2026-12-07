@@ -22,9 +22,12 @@ still go **green** — passing for the wrong reason and making the assertions
 above it vacuous.
 
 This fixture removes that failure mode: any attempt to open a socket during a
-wizard test raises a loud ``AssertionError`` naming the fix. It is deliberately
-absolute — there is no allowlist, because no test in this package has any
-legitimate reason to talk to the network.
+wizard test raises a loud ``LiveNetworkCallBlocked`` naming the fix. Loopback
+destinations are the one exception: on Windows ``ProactorEventLoop`` builds its
+self-pipe with ``socket.socketpair``, whose pure-Python fallback connects to
+``127.0.0.1``, so blocking loopback outright breaks every event loop there.
+Loopback traffic cannot leave the host, so the guard keeps its anti-live-API
+purpose.
 """
 
 from __future__ import annotations
@@ -63,13 +66,47 @@ class LiveNetworkCallBlocked(BaseException):
     """
 
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _is_loopback(address: object) -> bool:
+    """Return whether ``address`` targets only the local host.
+
+    Accepts the ``(host, port[, ...])`` tuples and bare host strings that
+    ``connect``, ``connect_ex`` and ``create_connection`` take.
+    """
+    if isinstance(address, tuple) and address:
+        address = address[0]
+    return isinstance(address, str) and address in _LOOPBACK_HOSTS
+
+
 @pytest.fixture(autouse=True)
 def _no_live_provider_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail loudly if any wizard test opens a real socket."""
 
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+    real_create_connection = socket.create_connection
+
     def _boom(*_args: object, **_kwargs: object) -> Never:
         raise LiveNetworkCallBlocked(_MESSAGE)
 
-    monkeypatch.setattr(socket.socket, "connect", _boom)
-    monkeypatch.setattr(socket.socket, "connect_ex", _boom)
-    monkeypatch.setattr(socket, "create_connection", _boom)
+    def _connect(sock: socket.socket, address: object) -> None:
+        if _is_loopback(address):
+            real_connect(sock, address)
+        else:
+            _boom()
+
+    def _connect_ex(sock: socket.socket, address: object) -> int:
+        if _is_loopback(address):
+            return real_connect_ex(sock, address)
+        _boom()
+
+    def _create_connection(address: object, *args: object, **kwargs: object) -> socket.socket:
+        if _is_loopback(address):
+            return real_create_connection(address, *args, **kwargs)
+        _boom()
+
+    monkeypatch.setattr(socket.socket, "connect", _connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", _connect_ex)
+    monkeypatch.setattr(socket, "create_connection", _create_connection)
