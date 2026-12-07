@@ -80,7 +80,7 @@ def run(
     argv: list[str] = [
         binary,
         "-p",
-        prompt,
+        "--no-session-persistence",
         "--output-format",
         "stream-json" if reader else "text",
         *(("--verbose",) if reader else ()),
@@ -99,6 +99,7 @@ def run(
         env=_subprocess_env(),
         timeout_sec=timeout_sec,
         agent_name="claude-code",
+        stdin=prompt,
         on_stdout_line=reader.line if reader else None,
     )
     if reader is not None and reader.result_text:

@@ -233,6 +233,17 @@ def _fallback_claude_code_paths() -> list[str]:
     return _default_cli_fallback_paths("claude")
 
 
+_CLAUDE_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
+
+
+def _resolve_claude_effort(reasoning_effort: str | None) -> str | None:
+    """Return a valid Claude Code ``--effort`` level from *reasoning_effort*, else None."""
+    normalized = (reasoning_effort or "").strip().lower()
+    if normalized in _CLAUDE_EFFORT_LEVELS:
+        return normalized
+    return None
+
+
 class ClaudeCodeAdapter:
     """Non-interactive Claude Code CLI (``claude -p``, print mode, no TTY)."""
 
@@ -302,7 +313,6 @@ class ClaudeCodeAdapter:
         workspace: str,
         reasoning_effort: str | None = None,
     ) -> CLIInvocation:
-        _ = reasoning_effort
         binary = self._resolve_binary()
         if not binary:
             raise RuntimeError(
@@ -316,6 +326,7 @@ class ClaudeCodeAdapter:
         argv: list[str] = [
             binary,
             "-p",
+            "--no-session-persistence",
             "--output-format",
             "text",
         ]
@@ -323,6 +334,10 @@ class ClaudeCodeAdapter:
         resolved_model = (model or "").strip()
         if resolved_model:
             argv.extend(["--model", resolved_model])
+
+        effort = _resolve_claude_effort(reasoning_effort)
+        if effort:
+            argv.extend(["--effort", effort])
 
         # Forward Anthropic auth vars explicitly rather than relying on a blanket
         # prefix allowlist, so they don't leak into other CLI adapters (e.g. Codex).

@@ -142,19 +142,20 @@ def run(
         codex_home = (
             stack.enter_context(isolated_codex_home()) if _isolates_codex_home(hosted) else None
         )
-        argv = _argv(binary, ws, model, task, hosted_base_url=base_url)
+        argv, prompt = _argv_and_prompt(binary, ws, model, task, hosted_base_url=base_url)
         return run_agentic_cli(
             argv,
             workspace=ws,
             env=_subprocess_env(hosted, codex_home=codex_home),
             timeout_sec=timeout_sec,
             agent_name="codex",
+            stdin=prompt,
         )
 
 
-def _argv(
+def _argv_and_prompt(
     binary: str, ws: str, model: str | None, task: str, *, hosted_base_url: str | None
-) -> list[str]:
+) -> tuple[list[str], str]:
     sandbox = _sandbox_mode()
     argv: list[str] = [binary, "exec", "--ephemeral", "-s", sandbox, "--color", "never", "-C", ws]
     if hosted_base_url is not None:
@@ -169,8 +170,8 @@ def _argv(
     prompt = build_guarded_task_prompt(
         task, agent_label="the Codex coding agent", trust_project_docs=not host_sandbox
     )
-    argv.append(prompt)
-    return argv
+    argv.append("-")
+    return argv, prompt
 
 
 def verify() -> tuple[bool, str]:

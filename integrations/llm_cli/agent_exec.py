@@ -243,6 +243,21 @@ def poll_agent_process(
         )
 
 
+def _feed_stdin(pipe: IO[str], data: str) -> None:
+    """Write *data* to a child's stdin pipe and close it (runs on a daemon thread).
+
+    Running off the poll thread lets the deadline terminate a child that blocks
+    before reading a prompt larger than the OS pipe buffer.
+    """
+    try:
+        pipe.write(data)
+    except (OSError, ValueError):
+        return
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            pipe.close()
+
+
 def _run_agent_process(
     argv: list[str],
     *,
@@ -285,14 +300,13 @@ def _run_agent_process(
     for reader in readers:
         reader.start()
 
-    # Start drains before writing stdin so a chatty child cannot fill its output
-    # pipes while the parent is blocked feeding a large prompt.
+    # Feed stdin on a background thread so a child that stalls before reading a
+    # prompt larger than the OS pipe buffer cannot block the deadline loop.
+    stdin_writer: threading.Thread | None = None
     stdin_pipe = getattr(proc, "stdin", None)
     if stdin_pipe is not None and stdin is not None:
-        # Child may exit or close stdin early; nothing more to feed in that case.
-        with contextlib.suppress(OSError, ValueError):
-            stdin_pipe.write(stdin)
-            stdin_pipe.close()
+        stdin_writer = threading.Thread(target=_feed_stdin, args=(stdin_pipe, stdin), daemon=True)
+        stdin_writer.start()
 
     deadline = time.monotonic() + max(timeout_sec, 0.0)
     timed_out = False
@@ -303,10 +317,12 @@ def _run_agent_process(
             break
         time.sleep(_POLL_INTERVAL_SEC)
 
-    # Reap the process, then let the drain threads finish (the pipes hit EOF once
-    # the child exits or is terminated).
+    # Reap the process, then let the I/O threads finish (the pipes hit EOF / EPIPE
+    # once the child exits or is terminated).
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=_TERMINATE_GRACE_SEC)
+    if stdin_writer is not None:
+        stdin_writer.join(timeout=_TERMINATE_GRACE_SEC)
     for reader in readers:
         reader.join(timeout=_TERMINATE_GRACE_SEC)
 

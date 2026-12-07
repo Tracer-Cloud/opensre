@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from integrations.llm_cli.binary_resolver import npm_prefix_bin_dirs
 from integrations.llm_cli.claude_code import (
     _PROBE_TIMEOUT_SEC,
@@ -591,12 +593,40 @@ def test_detect_version_timeout_expired(_mock_which: MagicMock, mock_run: MagicM
 @patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/claude")
 def test_build_basic_invocation(_mock_which: MagicMock) -> None:
     inv = ClaudeCodeAdapter().build(prompt="explain this alert", model=None, workspace="")
-    assert inv.argv[0] == "/usr/bin/claude"
-    assert "-p" in inv.argv
-    assert "--output-format" in inv.argv
-    assert "text" in inv.argv
+    assert inv.argv == (
+        "/usr/bin/claude",
+        "-p",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+    )
     assert inv.stdin == "explain this alert"
     assert inv.timeout_sec == 300.0
+
+
+@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/claude")
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_build_passes_effort_flag_for_valid_reasoning_effort(
+    _mock_which: MagicMock, effort: str
+) -> None:
+    inv = ClaudeCodeAdapter().build(
+        prompt="p",
+        model="claude-opus-4-7",
+        workspace="",
+        reasoning_effort=f" {effort.upper()} ",
+    )
+    assert "--effort" in inv.argv
+    idx = inv.argv.index("--effort")
+    assert inv.argv[idx + 1] == effort
+
+
+@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/claude")
+@pytest.mark.parametrize("effort", [None, "", "  ", "turbo"])
+def test_build_omits_effort_flag_when_unset_or_invalid(
+    _mock_which: MagicMock, effort: str | None
+) -> None:
+    inv = ClaudeCodeAdapter().build(prompt="p", model=None, workspace="", reasoning_effort=effort)
+    assert "--effort" not in inv.argv
 
 
 @patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/claude")

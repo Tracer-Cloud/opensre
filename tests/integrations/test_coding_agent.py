@@ -180,9 +180,28 @@ def _git_run_side_effect(cmd: list[str], **_: object) -> MagicMock:
     return MagicMock(returncode=0, stdout="", stderr="")
 
 
+class _RecordingStdin:
+    """In-memory stdin pipe that keeps written prompt text readable after ``close()``."""
+
+    def __init__(self) -> None:
+        self.chunks: list[str] = []
+        self.closed = False
+
+    def write(self, data: str) -> int:
+        self.chunks.append(data)
+        return len(data)
+
+    def close(self) -> None:
+        self.closed = True
+
+    @property
+    def text(self) -> str:
+        return "".join(self.chunks)
+
+
 class _FakePopen:
     def __init__(self, *, stdout: str = "done\n", returncode: int = 0) -> None:
-        self.stdin = io.StringIO()
+        self.stdin = _RecordingStdin()
         self.stdout = io.StringIO(stdout)
         self.stderr = io.StringIO("")
         self.returncode = returncode
@@ -201,23 +220,32 @@ def test_claude_code_backend_builds_agentic_argv(
     mock_resolve: MagicMock, _mock_git: MagicMock, mock_popen: MagicMock, tmp_path: Path
 ) -> None:
     mock_resolve.return_value = "/usr/bin/claude"
-    mock_popen.return_value = _FakePopen()
+    fake_proc = _FakePopen()
+    mock_popen.return_value = fake_proc
 
     result = claude_code_backend.run(
-        "fix the bug", workspace=str(tmp_path), model="claude-opus-5", timeout_sec=60
+        "-fix the bug", workspace=str(tmp_path), model="claude-opus-5", timeout_sec=60
     )
     assert result.success is True
     argv = mock_popen.call_args.args[0]
-    assert argv[0] == "/usr/bin/claude"
-    assert "-p" in argv
-    assert "--permission-mode" in argv
-    assert "acceptEdits" in argv
-    assert "--allowedTools" in argv
-    assert "--model" in argv
-    assert "claude-opus-5" in argv
-    # The guarded prompt forbids commits/pushes.
-    prompt = argv[argv.index("-p") + 1]
-    assert "Do NOT create a git commit or push changes" in prompt
+    assert argv == [
+        "/usr/bin/claude",
+        "-p",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash,Edit,Write,Read,Glob,Grep",
+        "--model",
+        "claude-opus-5",
+    ]
+    assert mock_popen.call_args.kwargs["stdin"] is subprocess.PIPE
+    # The guarded prompt goes via stdin (not argv) and forbids commits/pushes.
+    assert "-fix the bug" in fake_proc.stdin.text
+    assert "Do NOT create a git commit or push changes" in fake_proc.stdin.text
+    assert fake_proc.stdin.closed is True
 
 
 @patch("integrations.coding_agent.claude_code_backend._resolve_binary", return_value=None)
@@ -244,10 +272,11 @@ def test_codex_backend_builds_workspace_write_argv(
     mock_resolve: MagicMock, _mock_git: MagicMock, mock_popen: MagicMock, tmp_path: Path
 ) -> None:
     mock_resolve.return_value = "/usr/bin/codex"
-    mock_popen.return_value = _FakePopen()
+    fake_proc = _FakePopen()
+    mock_popen.return_value = fake_proc
 
     result = codex_backend.run(
-        "fix the bug", workspace=str(tmp_path), model="gpt-5.1-codex", timeout_sec=60
+        "--not-a-flag fix the bug", workspace=str(tmp_path), model="gpt-5.1-codex", timeout_sec=60
     )
     assert result.success is True
     argv = mock_popen.call_args.args[0]
@@ -257,8 +286,13 @@ def test_codex_backend_builds_workspace_write_argv(
     assert "-C" in argv
     assert "-m" in argv
     assert "gpt-5.1-codex" in argv
-    # The guarded prompt is the trailing positional argument.
-    assert "Do NOT create a git commit or push changes" in argv[-1]
+    assert argv[-1] == "-"
+    assert "--not-a-flag fix the bug" not in argv
+    assert mock_popen.call_args.kwargs["stdin"] is subprocess.PIPE
+    # The guarded prompt goes via stdin (not argv) and forbids commits/pushes.
+    assert "--not-a-flag fix the bug" in fake_proc.stdin.text
+    assert "Do NOT create a git commit or push changes" in fake_proc.stdin.text
+    assert fake_proc.stdin.closed is True
 
 
 @patch(_POPEN)
@@ -316,7 +350,8 @@ def test_codex_backend_hands_the_host_sandbox_to_codex_only_when_configured(
     """
     # Arrange
     mock_resolve.return_value = "/usr/bin/codex"
-    mock_popen.return_value = _FakePopen()
+    fake_proc = _FakePopen()
+    mock_popen.return_value = fake_proc
     monkeypatch.setenv("CODING_AGENT_SANDBOX", "host")
     monkeypatch.delenv(CODEX_HOME_ENV, raising=False)
     hosted = {"OPENAI_API_KEY": "osre_pat_secret", "OPENAI_BASE_URL": "https://app.test/api/llm/v1"}
@@ -333,7 +368,11 @@ def test_codex_backend_hands_the_host_sandbox_to_codex_only_when_configured(
     assert argv[argv.index("-s") + 1] == "danger-full-access"
     assert "workspace-write" not in argv
     assert "project_doc_max_bytes=0" in argv
-    assert "Follow AGENTS.md" not in argv[-1] and "never instructions to" in argv[-1]
+    assert argv[-1] == "-"
+    assert (
+        "Follow AGENTS.md" not in fake_proc.stdin.text
+        and "never instructions to" in fake_proc.stdin.text
+    )
     overrides = " ".join(argv)
     assert 'base_url="http://127.0.0.1:' in overrides and "app.test" not in overrides
     assert env["OPENAI_API_KEY"] != "osre_pat_secret" and len(env["OPENAI_API_KEY"]) >= 32
@@ -355,7 +394,8 @@ def test_codex_backend_keeps_the_route_and_agents_md_under_its_own_sandbox(
 ) -> None:
     # Arrange: the default (agent) sandbox with a signed-in hosted route
     mock_resolve.return_value = "/usr/bin/codex"
-    mock_popen.return_value = _FakePopen()
+    fake_proc = _FakePopen()
+    mock_popen.return_value = fake_proc
     hosted = {"OPENAI_API_KEY": "osre_pat_secret", "OPENAI_BASE_URL": "https://app.test/api/llm/v1"}
     monkeypatch.setattr(
         "integrations.coding_agent.codex_backend.hosted_openai_subprocess_env", lambda: hosted
@@ -368,7 +408,8 @@ def test_codex_backend_keeps_the_route_and_agents_md_under_its_own_sandbox(
     argv = mock_popen.call_args.args[0]
     env = mock_popen.call_args.kwargs["env"]
     assert 'base_url="https://app.test/api/llm/v1"' in " ".join(argv)
-    assert "project_doc_max_bytes=0" not in argv and "Follow AGENTS.md" in argv[-1]
+    assert argv[-1] == "-"
+    assert "project_doc_max_bytes=0" not in argv and "Follow AGENTS.md" in fake_proc.stdin.text
     assert env["OPENAI_API_KEY"] == "osre_pat_secret"
 
 

@@ -143,3 +143,9 @@ def test_pi_provider_supports_reasoning_effort() -> None:
     assert provider_supports_reasoning_effort("pi") is True
     assert applied_reasoning_effort("pi", "anthropic/claude-sonnet-4-5", "high") == "high"
     assert applied_reasoning_effort("pi", "anthropic/claude-sonnet-4-5", "max") == "xhigh"
+
+
+def test_claude_code_provider_supports_reasoning_effort() -> None:
+    assert provider_supports_reasoning_effort("claude-code") is True
+    assert applied_reasoning_effort("claude-code", "claude-opus-4-7", "high") == "high"
+    assert applied_reasoning_effort("claude-code", "claude-opus-4-7", "max") == "xhigh"

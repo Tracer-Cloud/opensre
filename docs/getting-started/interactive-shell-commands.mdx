@@ -316,7 +316,7 @@ Typical fields:
 | `interactions` | Count of recorded turns (chat, slash, alerts) |
 | `incoming alerts` | Alerts received by the local listener this session, plus age of the latest |
 | `trust mode` | `on` / `off` |
-| `reasoning effort` | Current `/effort` level (OpenAI/Codex only) |
+| `reasoning effort` | Current `/effort` level (OpenAI, Codex, Claude Code, and Pi) |
 | `provider` | Active `LLM_PROVIDER` |
 | `accumulated context` | Comma-separated keys from prior turns (e.g. `service`, `cluster`) |
 
@@ -384,7 +384,7 @@ Below the table: how many messages and turns the history holds and how many of t
 
 <Accordion title="/effort">
 
-Set reasoning depth for **OpenAI and Codex** providers in this REPL session only.
+Set reasoning depth for **OpenAI, Codex, Claude Code, and Pi** providers in this REPL session only.
 
 ```text
 /effort high
@@ -396,11 +396,11 @@ Set reasoning depth for **OpenAI and Codex** providers in this REPL session only
 | `low` | Fast triage, simple lookups, lower token cost |
 | `medium` | Default balance for most incident work |
 | `high` | Deeper analysis when latency is acceptable |
-| `xhigh`, `max` | Maximum reasoning; best with newer GPT-5 or Codex models — older models may reject these levels |
+| `xhigh`, `max` | Maximum reasoning; best with newer GPT-5, Codex, or supported Claude/Pi models — older models may reject or clamp these levels |
 
 Bare `/effort` prints the current level, the config default for your provider/model, and supported choices. `/status` includes the same field.
 
-Other providers (Anthropic, Ollama, etc.) ignore `/effort`; the shell prints a hint suggesting `/model set openai` or `/model set codex`. Set `OPENSRE_REASONING_EFFORT` in the environment for non-interactive defaults. See [LLM providers](/platform/llm-providers).
+Other providers (Anthropic API, Ollama, etc.) ignore `/effort`; the shell prints a hint suggesting `openai`, `codex`, `claude-code`, or `pi`. Set `OPENSRE_REASONING_EFFORT` in the environment for non-interactive defaults. See [LLM providers](/platform/llm-providers).
 
 </Accordion>
 
