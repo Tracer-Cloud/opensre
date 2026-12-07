@@ -1,0 +1,41 @@
+---
+title: "Live skills"
+description: "How OpenSRE picks the skills catalog it serves, the settings that control updates, and how to check or force a refresh."
+---
+
+OpenSRE serves one skills catalog per process. The catalog comes from the first source below that applies:
+
+1. **Local override.** When `OPENSRE_SKILLS_DIR` is set to an existing directory, that directory is used exclusively. Published releases are ignored. Use this when you author skills.
+2. **Published release.** When auto-update is enabled, the newest release that passes verification is activated.
+3. **Bundled.** The skills shipped with the installed OpenSRE version.
+
+## Defaults
+
+| Build | Auto-update |
+| --- | --- |
+| Release binary | On |
+| Source checkout and tests | Off, so working-tree edits are not shadowed by a release |
+
+## Controls
+
+| Variable | Effect |
+| --- | --- |
+| `OPENSRE_SKILLS_AUTO_UPDATE` | `1` enables background pulls and activation. `0` disables background pulls and activation of cached releases. When disabled, bundled skills are used unless `OPENSRE_SKILLS_DIR` is set |
+| `OPENSRE_SKILLS_DIR` | Directory of skills that replaces every other source while it is set and exists |
+
+Manually pulling a release does not override a disabled setting. With auto-update off, a downloaded release is not activated.
+
+## Timing
+
+OpenSRE checks for a new release about every five minutes. A pulled release is activated between turns, so a turn that is already running keeps the catalog it started with.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `opensre skills status` | Shows which catalog this machine runs and the latest published release |
+| `opensre skills update` | Pulls the latest release now. It applies at the next turn of each local session |
+
+Inside the interactive shell, `/skills status` and `/skills update` run the same checks.
+
+See also [Environment variables](/install/environment-variables#live-skills).

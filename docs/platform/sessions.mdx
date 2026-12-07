@@ -137,7 +137,7 @@ The compaction is saved in the session file, so `/resume` restores exactly the s
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `OPENSRE_HISTORY_TOKEN_BUDGET` | `48000` | Estimated tokens of history before automatic compaction |
-| `OPENSRE_HISTORY_TOOL_RESULT_CHARS` | `8000` | Characters of each tool result kept in history |
+| `OPENSRE_HISTORY_TOOL_RESULT_CHARS` | unset | Optional extra character cap on each tool result kept in history. Unset adds no cap; the tool-output budget still applies |
 | `OPENSRE_LLM_COMPACTION` | `1` | Set to `0` to summarize without a model call |
 | `OPENSRE_STRUCTURED_HISTORY` | `1` | Set to `0` to send earlier turns as a single text block (the previous behavior) |
 

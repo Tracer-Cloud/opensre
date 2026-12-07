@@ -29,7 +29,7 @@ Steps 1–3 give you **outbound delivery** for agent-requested messages. To `@me
   buzz-admin generate-key
   ```
 
-  This prints a public key (`npub...`) and a private key (`nsec...` or hex). The private key is what OpenSRE needs — treat it like a password; it's routed to `~/.opensre/credentials.json`, never plain `.env`.
+  This prints a public key (`npub...`) and a private key (`nsec...` or hex). The private key is what OpenSRE needs — treat it like a password; setup stores it in `~/.opensre/credentials.json` and also writes it to your `.env` file once verification succeeds. If verification fails, nothing is saved.
 - If your relay has `BUZZ_REQUIRE_RELAY_MEMBERSHIP` enabled, the agent's public key must be registered as a relay member before it can post — ask your Buzz admin to add it, or messages will fail silently.
 
 ## Setup

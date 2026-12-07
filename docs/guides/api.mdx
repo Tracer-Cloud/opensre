@@ -16,7 +16,7 @@ the application.
 
 | Routes | Caller | Authentication |
 | --- | --- | --- |
-| `POST /alerts` | Machines (alert sources, CI, schedulers) | Set `OPENSRE_ALERT_LISTENER_TOKEN` and send `Authorization: Bearer <token>`. If unset, only loopback callers are accepted. |
+| `POST /alerts` | Machines (alert sources, CI, schedulers) | Set `OPENSRE_ALERT_LISTENER_TOKEN` or `OPENSRE_GATEWAY_LISTENER_TOKEN` and send `Authorization: Bearer <token>`. When either is set, every caller needs the token, including loopback callers. If neither is set, only loopback callers are accepted, subject to browser Origin and Host checks. |
 | `GET /`, `/health`, `/ok`, `/healthz`, `/readyz` | Health probes | None |
 
 ## Health
@@ -58,6 +58,6 @@ channel.
 | `202` | Accepted (`POST /alerts`) |
 | `400` | Malformed JSON or missing required fields |
 | `401` | Missing or invalid bearer token |
-| `403` | Non-loopback caller without `OPENSRE_ALERT_LISTENER_TOKEN` |
+| `403` | Non-loopback caller when no listener token is set, or a loopback request that came from a browser |
 | `413` | Alert body larger than 1 MiB |
 | `503` | LLM not configured (`/health`) or gateway not ready (`/readyz`) |

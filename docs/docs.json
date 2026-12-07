@@ -105,6 +105,7 @@
           "platform/memory",
           "platform/work-management",
           "platform/cron",
+          "platform/live-skills",
           "platform/closed-loop-learning"
         ]
       },

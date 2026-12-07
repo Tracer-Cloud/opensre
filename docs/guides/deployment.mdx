@@ -112,7 +112,9 @@ curl -X POST http://127.0.0.1:8000/alerts \
 ```
 
 By default, `/alerts` accepts only loopback callers. To allow remote access, set
-`OPENSRE_ALERT_LISTENER_TOKEN` and send it as a bearer token:
+`OPENSRE_ALERT_LISTENER_TOKEN` (or `OPENSRE_GATEWAY_LISTENER_TOKEN`) and send it as a
+bearer token. Once either token is set, every caller, including loopback callers, must
+send it:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/alerts \
