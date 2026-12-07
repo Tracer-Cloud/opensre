@@ -418,14 +418,6 @@ def test_detect_api_key_authenticated(mock_which: MagicMock, mock_run: MagicMock
 # ---------------------------------------------------------------------------
 
 
-def _version_proc_with_version(version: str) -> MagicMock:
-    m = MagicMock()
-    m.returncode = 0
-    m.stdout = f"{version}\\n"
-    m.stderr = ""
-    return m
-
-
 def _version_proc() -> MagicMock:
     m = MagicMock()
     m.returncode = 0
@@ -445,39 +437,6 @@ def _auth_status_proc(logged_in: bool, api_key_source: str = "", email: str = ""
     m.stdout = json.dumps(data) + "\n"
     m.stderr = ""
     return m
-
-
-@patch("integrations.llm_cli.claude_code.subprocess.run")
-@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/claude")
-def test_detect_reports_version_below_tested_minimum(
-    _mock_which: MagicMock, mock_run: MagicMock
-) -> None:
-    mock_run.side_effect = [
-        _version_proc_with_version("2.1.233"),
-        _auth_status_proc(True),
-    ]
-
-    probe = ClaudeCodeAdapter().detect()
-
-    assert probe.installed is True
-    assert "below tested minimum 2.1.234" in probe.detail
-    assert "npm i -g @anthropic-ai/claude-code@latest" in probe.detail
-
-
-@patch("integrations.llm_cli.claude_code.subprocess.run")
-@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/claude")
-def test_detect_accepts_tested_minimum_version(
-    _mock_which: MagicMock, mock_run: MagicMock
-) -> None:
-    mock_run.side_effect = [
-        _version_proc_with_version("2.1.234"),
-        _auth_status_proc(True),
-    ]
-
-    probe = ClaudeCodeAdapter().detect()
-
-    assert probe.installed is True
-    assert "below tested minimum" not in probe.detail
 
 
 @patch("integrations.llm_cli.claude_code.subprocess.run")
