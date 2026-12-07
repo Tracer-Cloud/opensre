@@ -183,10 +183,15 @@ def test_model_first_footer_shows_applied_effort_not_autonomy(
     assert plain == "    openai / gpt-5.4 (High) · Ask everything"
     assert "Auto" not in plain
 
-    # A saved effort is not applied by Claude Code, so never claim it is active.
+    # Claude Code applies the saved effort via ``--effort``.
     session.terminal.provider_model = ("claude-code", "claude-sonnet-4-5")
     plain = fragment_list_to_text(to_formatted_text(ANSI(auto_status_ansi(session))))
-    assert plain == "    claude-code / claude-sonnet-4-5 · Ask everything"
+    assert plain == "    claude-code / claude-sonnet-4-5 (High) · Ask everything"
+
+    # A saved effort is not applied by the Anthropic HTTP API, so never claim it is active.
+    session.terminal.provider_model = ("anthropic", "claude-sonnet-4-5")
+    plain = fragment_list_to_text(to_formatted_text(ANSI(auto_status_ansi(session))))
+    assert plain == "    anthropic / claude-sonnet-4-5 · Ask everything"
 
     session.terminal.provider_model = ("codex", "gpt-6.1-sol")
     session.reasoning_effort = None

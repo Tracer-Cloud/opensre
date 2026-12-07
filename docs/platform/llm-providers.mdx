@@ -985,8 +985,9 @@ for how to add new CLI providers.
 
 In the interactive shell (`opensre` with no subcommand), `/effort` sets a
 **session** preference for how hard reasoning models should think before
-answering. It applies only when `LLM_PROVIDER` is **`openai`** (HTTP API) or
-**`codex`** (Codex CLI). Other providers ignore it, and the shell tells you so.
+answering. It applies when `LLM_PROVIDER` is **`openai`** (HTTP API),
+**`codex`** (Codex CLI), **`claude-code`** (Claude Code CLI), or **`pi`** (Pi
+CLI). Other providers ignore it, and the shell tells you so.
 
 | Input | Sent to the model |
 | --- | --- |

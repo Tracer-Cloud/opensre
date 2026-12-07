@@ -131,6 +131,19 @@ def test_poll_agent_process_accepts_stdin_after_starting_drains(tmp_path: Path) 
     assert outcome.stdout == "HELLO FROM OPENSRE"
 
 
+def test_poll_agent_process_times_out_when_child_ignores_large_stdin(tmp_path: Path) -> None:
+    """A stalled child that never reads stdin must still hit the deadline."""
+    large_prompt = "x" * (512 * 1024)  # 512 KB, well above the OS pipe buffer
+    outcome = poll_agent_process(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        cwd=str(tmp_path),
+        env=dict(os.environ),
+        timeout_sec=0.3,
+        stdin=large_prompt,
+    )
+    assert outcome.timed_out is True
+
+
 def test_poll_agent_process_hands_each_stdout_line_to_the_callback_as_it_arrives(
     tmp_path: Path,
 ) -> None:
