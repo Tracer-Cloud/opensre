@@ -271,7 +271,7 @@ class KubernetesClient:
             # kubernetes-client 36.0.3). ``_preload_content=False`` returns the raw
             # urllib3 response so we can decode it correctly ourselves.
             raw = cast(
-                "HTTPResponse",
+                HTTPResponse,
                 core_v1.read_namespaced_pod_log(
                     name=pod_name, namespace=namespace, _preload_content=False, **kwargs
                 ),
