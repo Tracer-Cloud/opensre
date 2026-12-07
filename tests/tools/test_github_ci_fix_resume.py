@@ -47,3 +47,27 @@ def test_a_settled_repair_is_not_resumed_but_an_unsettled_one_is(
     restored, push = recovered
     assert restored.head_sha == "source-sha"
     assert push.head_sha == "fix-sha"
+
+
+def test_a_stopped_direct_push_resumes_from_the_fix_on_the_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After push_to_branch the branch holds the fix, so a stopped wait must still resume."""
+    monkeypatch.setattr(database, "database_path", lambda: tmp_path / "repairs.db")
+    monkeypatch.setattr(resume, "remote_branch_sha", lambda *_a, **_k: "fix-sha")
+    branch_ctx = replace(
+        _CTX, number=None, head_branch="main", head_sha="fix-sha", target_branch="main"
+    )
+    save_prepared_push(
+        repair_key("Tracer-Cloud", "opensre", "main"),
+        PreparedPush("source-sha", "fix-sha", "main", ["app.py"], checks_state="cancelled"),
+    )
+
+    recovered = resume.resumed_push(branch_ctx, "/workspace", github_token="tok")
+
+    assert recovered is not None
+    restored, push = recovered
+    assert restored.head_sha == "source-sha"
+    assert push.head_sha == "fix-sha"
+    moved_on = replace(branch_ctx, head_sha="someone-else-sha")
+    assert resume.resumed_push(moved_on, "/workspace", github_token="tok") is None
