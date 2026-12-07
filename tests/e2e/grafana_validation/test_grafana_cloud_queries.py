@@ -1,3 +1,8 @@
+import time
+from collections.abc import Callable
+from http import HTTPStatus
+from typing import Any
+
 import pytest
 from _pytest.outcomes import Skipped
 
@@ -57,19 +62,64 @@ def _assert_query_success_or_skip_auth(result: dict) -> None:
     pytest.fail(detail or "Grafana query failed")
 
 
-def test_grafana_logs_query(grafana_client):
-    result = grafana_client.query_loki('{service_name=~".+"}', time_range_minutes=10, limit=1)
+def _assert_live_query(query: Callable[[], dict[str, Any]]) -> None:
+    """Retry brief datasource outages without accepting failed queries."""
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    unavailable_errors = (
+        f"Loki is unavailable ({status}).",
+        f"Mimir query failed: {status}",
+        f"Tempo query failed: {status}",
+    )
+    result = query()
+    for delay in (2, 5, 10):
+        error = result.get("error") or ""
+        if result.get("success") or not error.startswith(unavailable_errors):
+            break
+        time.sleep(delay)
+        result = query()
     _assert_query_success_or_skip_auth(result)
+
+
+def test_grafana_logs_query(grafana_client):
+    _assert_live_query(
+        lambda: grafana_client.query_loki('{service_name=~".+"}', time_range_minutes=10, limit=1)
+    )
 
 
 def test_grafana_metrics_query(grafana_client):
-    result = grafana_client.query_mimir("vector(1)")
-    _assert_query_success_or_skip_auth(result)
+    _assert_live_query(lambda: grafana_client.query_mimir("vector(1)"))
 
 
 def test_grafana_traces_query(grafana_client):
-    result = grafana_client.query_tempo("grafana-smoke-test", limit=1)
-    _assert_query_success_or_skip_auth(result)
+    _assert_live_query(lambda: grafana_client.query_tempo("grafana-smoke-test", limit=1))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        f"Loki is unavailable ({HTTPStatus.SERVICE_UNAVAILABLE}). Server-side failure, retry later.",
+        f'Mimir query failed: {HTTPStatus.SERVICE_UNAVAILABLE}: {{"code":"DatasourceError"}}',
+        f"Tempo query failed: {HTTPStatus.SERVICE_UNAVAILABLE}",
+    ],
+)
+def test_assert_live_query_retries_unavailable(monkeypatch: pytest.MonkeyPatch, error: str) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _delay: None)
+    results = iter(({"success": False, "error": error}, {"success": True}))
+    _assert_live_query(lambda: next(results))
+
+
+@pytest.mark.parametrize(
+    ("status", "retries"), [(HTTPStatus.SERVICE_UNAVAILABLE, 3), (HTTPStatus.BAD_REQUEST, 0)]
+)
+def test_assert_live_query_fails_without_success(
+    monkeypatch: pytest.MonkeyPatch, status: HTTPStatus, retries: int
+) -> None:
+    delays: list[float] = []
+    monkeypatch.setattr(time, "sleep", delays.append)
+    error = f"Tempo query failed: {status}"
+    with pytest.raises(pytest.fail.Exception, match=error):
+        _assert_live_query(lambda: {"success": False, "error": error})
+    assert len(delays) == retries
 
 
 def test_assert_query_success_or_skip_auth_skips_unauthorized():
