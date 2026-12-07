@@ -21,6 +21,7 @@ from kubernetes import client as k8s_client
 from kubernetes import config as k8s_config
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config.config_exception import ConfigException
+from urllib3 import HTTPResponse
 
 from infrastructure.observability.errors.service import capture_service_error
 from integrations.config_models import KubernetesIntegrationConfig
@@ -270,7 +271,7 @@ class KubernetesClient:
             # kubernetes-client 36.0.3). ``_preload_content=False`` returns the raw
             # urllib3 response so we can decode it correctly ourselves.
             raw = cast(
-                "HTTPResponse",
+                HTTPResponse,
                 core_v1.read_namespaced_pod_log(
                     name=pod_name, namespace=namespace, _preload_content=False, **kwargs
                 ),
