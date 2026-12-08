@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -300,6 +302,92 @@ def test_get_pod_logs_handles_multiline_text() -> None:
         result = client.get_pod_logs(namespace="demo", pod_name="demo-web")
 
     assert result["lines"] == ["line one", "line two"]
+
+
+def test_get_pod_logs_previous_reads_the_crashed_container() -> None:
+    """After a restart the failure is only in the previous container's logs."""
+    from integrations.kubernetes.client import KubernetesClient
+
+    client = KubernetesClient(
+        KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
+    )
+    raw_response = MagicMock()
+    raw_response.data = b"panic: missing DATABASE_URL"
+    mock_core = MagicMock()
+    mock_core.read_namespaced_pod_log.return_value = raw_response
+
+    with patch.object(client, "_get_clients", return_value=(mock_core, MagicMock(), MagicMock())):
+        result = client.get_pod_logs(namespace="demo", pod_name="api-1", previous=True)
+
+    assert result["lines"] == ["panic: missing DATABASE_URL"]
+    assert result["previous"] is True
+    assert mock_core.read_namespaced_pod_log.call_args.kwargs["previous"] is True
+
+
+def test_get_pod_logs_previous_without_a_restart_explains_the_400() -> None:
+    from kubernetes.client.exceptions import ApiException
+
+    from integrations.kubernetes.client import KubernetesClient
+
+    client = KubernetesClient(
+        KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
+    )
+    mock_core = MagicMock()
+    mock_core.read_namespaced_pod_log.side_effect = ApiException(
+        status=HTTPStatus.BAD_REQUEST, reason="Bad Request"
+    )
+
+    with patch.object(client, "_get_clients", return_value=(mock_core, MagicMock(), MagicMock())):
+        result = client.get_pod_logs(namespace="demo", pod_name="api-1", previous=True)
+
+    assert result["success"] is False
+    assert "has not restarted" in result["error"]
+    assert "previous=false" in result["error"]
+
+
+def _event(name: str, **times: datetime | None) -> MagicMock:
+    ev = MagicMock()
+    ev.metadata.name = name
+    ev.metadata.namespace = "demo"
+    ev.metadata.creation_timestamp = None
+    ev.reason = "BackOff"
+    ev.message = name
+    ev.type = "Warning"
+    ev.count = 1
+    ev.series = None
+    ev.first_timestamp = times.get("first_timestamp")
+    ev.last_timestamp = times.get("last_timestamp")
+    ev.event_time = times.get("event_time")
+    return ev
+
+
+def test_get_events_keeps_the_newest_events_when_truncating() -> None:
+    """The API returns events in storage order; the newest must survive the limit,
+    including new-style events that only set eventTime."""
+    from integrations.kubernetes.client import KubernetesClient
+
+    client = KubernetesClient(
+        KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
+    )
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    event_list = MagicMock()
+    event_list.metadata._continue = None
+    event_list.items = [
+        _event("oldest", last_timestamp=base),
+        _event("newest-event-time-only", event_time=base + timedelta(minutes=10)),
+        _event("middle", last_timestamp=base + timedelta(minutes=5)),
+    ]
+    mock_core = MagicMock()
+    mock_core.list_namespaced_event.return_value = event_list
+
+    with patch.object(client, "_get_clients", return_value=(mock_core, MagicMock(), MagicMock())):
+        result = client.get_events(namespace="demo", limit=2)
+
+    assert [e["name"] for e in result["events"]] == ["newest-event-time-only", "middle"]
+    assert result["events"][0]["last_timestamp"] == (base + timedelta(minutes=10)).isoformat()
+    assert result["truncated"] is True
+    # The server-side page is wider than the caller's limit, so sorting sees more than it returns.
+    assert mock_core.list_namespaced_event.call_args.kwargs["limit"] > 2
 
 
 def test_describe_pod_includes_container_command_and_args() -> None:

@@ -84,9 +84,9 @@ rules:
 | Tool | What it does |
 | --- | --- |
 | `kubernetes_list_pods` | List pods in a namespace with phase, readiness, and restart counts |
-| `kubernetes_get_pod_logs` | Fetch recent log lines from a pod container |
+| `kubernetes_get_pod_logs` | Fetch recent log lines from a pod container. With `previous=true`, read the last terminated container instead, which is where a crash-looping pod logged its failure |
 | `kubernetes_list_deployments` | List deployments with desired/ready/available replica counts |
-| `kubernetes_get_events` | List cluster events — crash loops, OOM kills, scheduling failures |
+| `kubernetes_get_events` | List cluster events — crash loops, OOM kills, scheduling failures. Most recently seen first; `truncated` is `true` when older events were left out |
 | `kubernetes_describe_pod` | Fetch full spec, status, and container states for a single pod |
 | `kubernetes_list_nodes` | List cluster nodes with conditions, capacity, and allocatable resources |
 | `kubernetes_list_services` | List services with their type, clusterIP, ports, and selector |
@@ -105,7 +105,7 @@ rules:
 OpenSRE will:
 
 1. Call `kubernetes_list_pods` scoped to `production` to find pods with high restart counts
-2. Call `kubernetes_get_pod_logs` to read recent container output
+2. Call `kubernetes_get_pod_logs` with `previous=true` to read the output of the container that crashed
 3. Call `kubernetes_get_events` with `involvedObject.name=payments-api` to surface Warning events
 4. Correlate the evidence into a root-cause summary
 
@@ -293,6 +293,16 @@ kind delete cluster --name opensre-k8s-demo
 rm -rf "$OPENSRE_DEMO_STORE_DIR"
 unset OPENSRE_DEMO_STORE_DIR OPENSRE_INTEGRATIONS_STORE_PATH KUBECONFIG_CONTENT KUBECONFIG_CONTEXT KUBECONFIG_NAMESPACE
 ```
+
+## More tools through the Kubernetes MCP server
+
+The tools above are built in and honor the namespace allowlist. For resources they don't cover, such as pod and node metrics, any resource type, or several clusters at once, you can also connect [`kubernetes-mcp-server`](https://github.com/containers/kubernetes-mcp-server):
+
+```bash
+opensre integrations setup mcp
+```
+
+Pick **Kubernetes**, give the kubeconfig path, and answer `yes` to **Read-only**. The server's tools appear as `mcp__<server>__<tool>`. The namespace allowlist does not apply to them, so use a kubeconfig whose user has read-only RBAC. See [MCP servers](/integrations/mcp-servers#official-server-presets).
 
 ## Verify
 

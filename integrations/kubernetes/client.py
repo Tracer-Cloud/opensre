@@ -14,6 +14,7 @@ Supports two auth paths:
 from __future__ import annotations
 
 import logging
+from http import HTTPStatus
 from typing import Any, cast
 
 import yaml
@@ -25,6 +26,7 @@ from urllib3 import HTTPResponse
 
 from infrastructure.observability.errors.service import capture_service_error
 from integrations.config_models import KubernetesIntegrationConfig
+from integrations.kubernetes.events import event_first_seen, event_last_seen, newest_first
 from integrations.kubernetes.resources import RESOURCE_DISPATCH
 from integrations.probes import ProbeResult
 
@@ -32,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_TAIL_LINES = 100
 _DEFAULT_LIMIT = 50
+# Events are read up to this many per call, ordered newest first, then cut to
+# the caller's limit; the API itself returns them in storage order.
+_EVENT_READ_CAP = 1000
 
 
 # Resource types that carry env vars and require value redaction before returning to the LLM.
@@ -256,13 +261,20 @@ class KubernetesClient:
         pod_name: str,
         container: str = "",
         tail_lines: int = _DEFAULT_TAIL_LINES,
+        previous: bool = False,
     ) -> dict[str, Any]:
-        """Fetch recent log lines from a pod container."""
+        """Fetch recent log lines from a pod container.
+
+        With *previous*, read the container's last terminated instance instead:
+        after a crash and restart, that is where the failure was logged.
+        """
         try:
             core_v1, _, _ = self._get_clients()
             kwargs: dict[str, Any] = {"tail_lines": tail_lines}
             if container:
                 kwargs["container"] = container
+            if previous:
+                kwargs["previous"] = True
             # kubernetes-client's generated deserializer declares this endpoint's
             # response type as ``str``, but a plain-text log body is never valid
             # JSON, so its fallback path calls ``str()`` directly on the raw response
@@ -283,10 +295,21 @@ class KubernetesClient:
                 "pod_name": pod_name,
                 "namespace": namespace,
                 "container": container or None,
+                "previous": previous,
                 "lines": lines,
                 "total": len(lines),
             }
         except ApiException as exc:
+            if previous and exc.status == HTTPStatus.BAD_REQUEST:
+                # The API answers 400 when the container has no terminated instance.
+                return {
+                    "success": False,
+                    "error": (
+                        f"No previous container logs for pod {pod_name}: it has not "
+                        "restarted, or its last instance was already removed. "
+                        "Retry with previous=false."
+                    ),
+                }
             capture_service_error(
                 exc, logger=logger, integration="kubernetes", method="get_pod_logs"
             )
@@ -352,16 +375,20 @@ class KubernetesClient:
         field_selector: str = "",
         limit: int = _DEFAULT_LIMIT,
     ) -> dict[str, Any]:
-        """List Kubernetes events for a namespace, useful for crash loops and OOM kills."""
+        """List a namespace's events, most recently seen first, up to *limit*."""
         try:
             core_v1, _, _ = self._get_clients()
-            kwargs: dict[str, Any] = {"limit": limit}
+            kwargs: dict[str, Any] = {"limit": max(limit, _EVENT_READ_CAP)}
             if field_selector:
                 kwargs["field_selector"] = field_selector
             event_list = core_v1.list_namespaced_event(namespace=namespace, **kwargs)
+            ordered = newest_first(list(event_list.items or []))
+            more_on_server = bool(getattr(event_list.metadata, "_continue", None))
             events = []
-            for ev in event_list.items or []:
+            for ev in ordered[: max(limit, 0)]:
                 meta = ev.metadata
+                first_seen = event_first_seen(ev)
+                last_seen = event_last_seen(ev)
                 events.append(
                     {
                         "name": meta.name,
@@ -377,15 +404,16 @@ class KubernetesClient:
                         }
                         if ev.involved_object
                         else {},
-                        "first_timestamp": (
-                            ev.first_timestamp.isoformat() if ev.first_timestamp else None
-                        ),
-                        "last_timestamp": (
-                            ev.last_timestamp.isoformat() if ev.last_timestamp else None
-                        ),
+                        "first_timestamp": first_seen.isoformat() if first_seen else None,
+                        "last_timestamp": last_seen.isoformat() if last_seen else None,
                     }
                 )
-            return {"success": True, "events": events, "total": len(events)}
+            return {
+                "success": True,
+                "events": events,
+                "total": len(events),
+                "truncated": more_on_server or len(ordered) > len(events),
+            }
         except ApiException as exc:
             capture_service_error(exc, logger=logger, integration="kubernetes", method="get_events")
             return {

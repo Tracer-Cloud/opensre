@@ -24,7 +24,9 @@ class KubernetesGetEventsTool(BaseTool):
     description = (
         "List Kubernetes events for a namespace. Events capture crash loops, "
         "OOM kills, image pull failures, and scheduling issues. "
-        "Use field_selector to scope events to a specific pod or deployment."
+        "Use field_selector to scope events to a specific pod or deployment. "
+        "Events are returned most recently seen first; truncated=true means older "
+        "events were left out, so narrow field_selector rather than raising limit."
     )
     use_cases = [
         "Diagnosing crash-loop back-off by reading Warning events for a pod",
@@ -58,6 +60,7 @@ class KubernetesGetEventsTool(BaseTool):
     outputs = {
         "events": "List of events with reason, message, involved object, and timestamps",
         "total": "Total number of events returned",
+        "truncated": "True when more events matched than were returned",
     }
 
     def is_available(self, sources: dict[str, Any]) -> bool:
@@ -117,6 +120,7 @@ class KubernetesGetEventsTool(BaseTool):
                 "namespace": namespace,
                 "events": result["events"],
                 "total": result["total"],
+                "truncated": result.get("truncated", False),
             }
 
 
