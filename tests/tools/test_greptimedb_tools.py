@@ -1688,3 +1688,133 @@ def test_trace_root_is_inferred_only_from_a_known_root_parent(
             trace["root_span"] is None and trace["service"] is None and trace["duration_ms"] is None
         )
         assert note_fragment is not None and note_fragment in trace["note"]
+
+
+def test_traces_null_parent_id_marks_a_root_when_the_column_is_known() -> None:
+    # GreptimeDB's OTLP table writes ``parent_span_id IS NULL`` for roots.
+    columns = resolve_trace_columns(
+        [
+            ColumnInfo("timestamp", "TimestampNanosecond", "TIMESTAMP"),
+            ColumnInfo("trace_id", "String", "FIELD"),
+            ColumnInfo("span_id", "String", "FIELD"),
+            ColumnInfo("parent_span_id", "String", "FIELD"),
+            ColumnInfo("service_name", "String", "TAG"),
+            ColumnInfo("span_name", "String", "FIELD"),
+            ColumnInfo("duration_nano", "Int64", "FIELD"),
+            ColumnInfo("span_status_code", "String", "FIELD"),
+        ]
+    )
+    records = [
+        {
+            "timestamp": 5,
+            "trace_id": "t",
+            "span_id": "root",
+            "parent_span_id": None,
+            "service_name": "frontend",
+            "span_name": "GET /cart",
+            "duration_nano": 1_000_000,
+            "span_status_code": "STATUS_CODE_UNSET",
+        },
+        {
+            "timestamp": 6,
+            "trace_id": "t",
+            "span_id": "child",
+            "parent_span_id": "root",
+            "service_name": "cart",
+            "span_name": "GetCart",
+            "duration_nano": 500_000,
+            "span_status_code": "STATUS_CODE_ERROR",
+        },
+    ]
+    traces = group_spans_into_traces(
+        records, columns, {"timestamp": "TimestampNanosecond"}, limit=10
+    )
+    trace = traces[0]
+    assert trace["root_observed"] is True
+    assert (
+        trace["root_span"] == "GET /cart"
+        and trace["service"] == "frontend"
+        and trace["duration_ms"] == 1.0
+    )
+    assert trace["error"] is True
+    assert [span["parent_known"] for span in trace["spans"]] == [True, True]
+    assert trace["spans"][0]["parent_span_id"] is None  # faithful: null in the data
+
+
+def test_logs_tool_reads_service_from_resource_attributes_for_otlp_tables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    described = {
+        "output": [
+            {
+                "records": {
+                    "schema": _DESCRIBE_LOGS["output"][0]["records"]["schema"],
+                    "rows": [
+                        ["timestamp", "TimestampNanosecond", "PRI", "NO", "", "TIMESTAMP"],
+                        ["trace_id", "String", "", "YES", "", "FIELD"],
+                        ["severity_text", "String", "", "YES", "", "FIELD"],
+                        ["body", "String", "", "YES", "", "FIELD"],
+                        ["log_attributes", "Json", "", "YES", "", "FIELD"],
+                        ["resource_attributes", "Json", "", "YES", "", "FIELD"],
+                    ],
+                    "total_rows": 6,
+                }
+            }
+        ]
+    }
+    rows = {
+        "output": [
+            {
+                "records": {
+                    "schema": {
+                        "column_schemas": [
+                            {"name": "timestamp", "data_type": "TimestampNanosecond"},
+                            {"name": "trace_id", "data_type": "String"},
+                            {"name": "severity_text", "data_type": "String"},
+                            {"name": "body", "data_type": "String"},
+                            {"name": "log_attributes", "data_type": "Json"},
+                            {"name": "resource_attributes", "data_type": "Json"},
+                        ]
+                    },
+                    "rows": [
+                        [
+                            1795962501000000000,
+                            "abc",
+                            "Error",
+                            "failed to reserve cart",
+                            {"http.method": "GET"},
+                            {"service.name": "cart", "service.namespace": "opentelemetry-demo"},
+                        ]
+                    ],
+                    "total_rows": 1,
+                }
+            }
+        ]
+    }
+    sent: list[httpx.Request] = []
+
+    def _handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        sql = parse_qs(request.content.decode())["sql"][0]
+        return httpx.Response(HTTPStatus.OK, json=described if sql.startswith("DESCRIBE") else rows)
+
+    monkeypatch.setattr(
+        GreptimeDBClient,
+        "_get_client",
+        lambda self: httpx.Client(
+            base_url=self.config.endpoint, transport=httpx.MockTransport(_handle)
+        ),
+    )
+    result = query_greptimedb_logs(
+        table="public.opentelemetry_logs", service="cart", severity="ERROR", **_CONFIG
+    )
+    assert result["available"] is True, result
+    assert (
+        result["columns"]["service"] is None
+        and result["columns"]["service_json"] == "resource_attributes"
+    )
+    assert result["logs"][0]["service"] == "cart"
+    assert result["logs"][0]["severity"] == "ERROR"
+    assert result["error_logs"][0]["message"] == "failed to reserve cart"
+    statement = parse_qs(sent[-1].content.decode())["sql"][0]
+    assert "json_get_string(\"resource_attributes\", '$.\"service.name\"') = 'cart'" in statement
