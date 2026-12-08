@@ -160,6 +160,19 @@ def test_a_search_cannot_test_a_hidden_token_one_prefix_at_a_time(tmp_path: Path
     assert wrong_guess == "No matches for `ghp_b` under ."
 
 
+def test_a_name_that_merely_contains_a_token_prefix_is_read_and_found_as_written(
+    tmp_path: Path,
+) -> None:
+    """``sk-`` inside ``task-scheduler`` is not a key, so the read and the search agree."""
+    _write(tmp_path, "deploy.yaml", "name: task-scheduler-worker-deployment\n")
+
+    read = _text(read_file(path="deploy.yaml"))
+    found = _text(search_files(pattern="task-scheduler-worker"))
+
+    assert "name: task-scheduler-worker-deployment" in read
+    assert "deploy.yaml:1:name: task-scheduler-worker-deployment" in found
+
+
 def test_a_private_key_is_hidden_and_the_lines_after_it_keep_their_numbers(
     tmp_path: Path,
 ) -> None:
