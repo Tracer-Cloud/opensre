@@ -1,6 +1,6 @@
 ---
 title: "Messaging"
-description: "Chat with the OpenSRE agent and receive scheduled reports via Slack, Discord, Telegram, Rocket.Chat, WhatsApp, Twilio SMS, Buzz, or email (SMTP)."
+description: "Chat with the OpenSRE agent and receive scheduled reports via Slack, Discord, Telegram, Rocket.Chat, Mattermost, WhatsApp, Twilio SMS, Buzz, or email (SMTP)."
 ---
 
 ## Overview
@@ -20,6 +20,7 @@ OpenSRE can chat two-way on some platforms and post messages — agent replies a
 | [**Discord**](/integrations/messaging/discord) | Communities and teams using Discord servers | ✅ Gateway chat via `opensre gateway start` | `opensre integrations setup discord` | ~10 min |
 | [**Telegram**](/integrations/messaging/telegram) | Mobile-first and on-call rotations | ✅ DM text chat via `opensre gateway start` | `opensre integrations setup telegram` | ~5 min |
 | [**Rocket.Chat**](/integrations/messaging/rocketchat) | Self-hosted and open-source workspaces | ❌ delivery only | `opensre integrations setup rocketchat` | ~5 min |
+| [**Mattermost**](/integrations/messaging/mattermost) | Self-hosted and cloud Mattermost workspaces | ❌ delivery only | `opensre integrations setup mattermost` | ~5 min |
 | [**WhatsApp**](/integrations/messaging/whatsapp) | Mobile alerting via Twilio WhatsApp | ❌ delivery only | `opensre integrations setup whatsapp` | ~5 min |
 | [**Twilio SMS**](/integrations/messaging/twilio-sms) | SMS paging via Twilio (separate from WhatsApp) | ❌ delivery only | `opensre integrations setup twilio` | ~5 min |
 | [**Buzz**](/integrations/messaging/buzz) | Block Buzz / Nostr workspaces | ✅ channel mentions via `opensre gateway start` | `opensre integrations setup buzz` | ~5 min |
@@ -73,6 +74,12 @@ ROCKETCHAT_USER_ID=
 ROCKETCHAT_DEFAULT_CHANNEL=
 ROCKETCHAT_WEBHOOK_URL=
 
+# Mattermost (token mode and/or webhook mode)
+MATTERMOST_SERVER_URL=
+MATTERMOST_AUTH_TOKEN=
+MATTERMOST_DEFAULT_CHANNEL=
+MATTERMOST_WEBHOOK_URL=
+
 # WhatsApp (Twilio)
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
@@ -98,7 +105,7 @@ SMTP_DEFAULT_TO=
 
 ## Agent tools
 
-Platform-specific send/read tools and gateway behavior are documented on each page (for example `slack_send_message`, `telegram_send_message`, `buzz_send_message`, `twilio_notify`).
+Platform-specific send/read tools and gateway behavior are documented on each page (for example `slack_send_message`, `telegram_send_message`, `rocketchat_send_message`, `mattermost_send_message`, `buzz_send_message`, `twilio_notify`).
 
 ## Verify
 
@@ -118,7 +125,7 @@ Note that `opensre doctor` only inspects the integrations store (`~/.opensre/int
 opensre integrations setup <service>
 ```
 
-Existing values are often pre-populated so you can press Enter to keep what you have. Slack, Telegram, Discord, Rocket.Chat, Buzz, WhatsApp, Twilio SMS, and SMTP each have a dedicated setup path as listed in the table above.
+Existing values are often pre-populated so you can press Enter to keep what you have. Slack, Telegram, Discord, Rocket.Chat, Mattermost, Buzz, WhatsApp, Twilio SMS, and SMTP each have a dedicated setup path as listed in the table above.
 
 ## Troubleshooting
 

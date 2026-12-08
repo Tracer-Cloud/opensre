@@ -1221,6 +1221,8 @@ class KubernetesIntegrationConfig(StrictConfigModel):
 
 
 class MattermostConfig(StrictConfigModel):
+    """Mattermost runtime config for PAT or incoming webhook delivery."""
+
     server_url: str = ""
     auth_token: str = ""
     webhook_url: str = ""
@@ -1234,7 +1236,27 @@ class MattermostConfig(StrictConfigModel):
             raise ValueError("server_url must start with http:// or https://")
         return value
 
-    @field_validator("auth_token", "webhook_url", mode="before")
+    @field_validator("auth_token", mode="before")
     @classmethod
     def _strip_credentials(cls, value: object) -> str:
         return str(value or "").strip()
+
+    @field_validator("webhook_url", mode="before")
+    @classmethod
+    def _normalize_webhook_url(cls, value: object) -> str:
+        stripped = str(value or "").strip()
+        if not stripped:
+            return ""
+        parsed = urlparse(stripped)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("webhook_url must be a valid HTTP(S) URL")
+        return stripped
+
+    @model_validator(mode="after")
+    def _require_pat_or_webhook(self) -> MattermostConfig:
+        has_pat = bool(self.server_url and self.auth_token)
+        if not has_pat and not self.webhook_url:
+            raise ValueError(
+                "Mattermost needs either webhook_url or both server_url and auth_token"
+            )
+        return self

@@ -914,6 +914,18 @@ if TYPE_CHECKING:
     from config.constants.mariadb import (
         MARIADB_USERNAME_ENV as MARIADB_USERNAME_ENV,
     )
+    from config.constants.mattermost import (
+        MATTERMOST_AUTH_TOKEN_ENV as MATTERMOST_AUTH_TOKEN_ENV,
+    )
+    from config.constants.mattermost import (
+        MATTERMOST_DEFAULT_CHANNEL_ENV as MATTERMOST_DEFAULT_CHANNEL_ENV,
+    )
+    from config.constants.mattermost import (
+        MATTERMOST_SERVER_URL_ENV as MATTERMOST_SERVER_URL_ENV,
+    )
+    from config.constants.mattermost import (
+        MATTERMOST_WEBHOOK_URL_ENV as MATTERMOST_WEBHOOK_URL_ENV,
+    )
     from config.constants.mcp import (
         MCP_AWS_PROFILE_ENV as MCP_AWS_PROFILE_ENV,
     )

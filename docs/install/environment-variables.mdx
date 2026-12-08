@@ -343,7 +343,7 @@ For secrets (`*_TOKEN`, `*_KEY`, `*_PASSWORD`, `*_SECRET`, and similar), OpenSRE
 
 `opensre onboard` saves LLM credentials there so they still work after you clear `.env`.
 
-**Not stored as secrets:** webhook-style URLs such as `SLACK_WEBHOOK_URL` and `ROCKETCHAT_WEBHOOK_URL`. Those stay in env / store only — treat them as secrets and don't log them.
+**Not stored as secrets:** webhook-style URLs such as `SLACK_WEBHOOK_URL`, `ROCKETCHAT_WEBHOOK_URL`, and `MATTERMOST_WEBHOOK_URL`. Those stay in env / store only — treat them as secrets and don't log them.
 
 Want credentials only from the environment, never on disk? Set `OPENSRE_DISABLE_KEYRING=1` and export everything yourself.
 
@@ -592,6 +592,10 @@ Mirror conversation history and memory to a user-owned object store. Details: [R
 | `ROCKETCHAT_USER_ID` |  | Rocket.Chat user ID for the token |
 | `ROCKETCHAT_DEFAULT_CHANNEL` |  | Default Rocket.Chat channel |
 | `ROCKETCHAT_WEBHOOK_URL` |  | Rocket.Chat incoming webhook URL |
+| `MATTERMOST_SERVER_URL` |  | Mattermost server base URL |
+| `MATTERMOST_AUTH_TOKEN` |  | Mattermost personal access token |
+| `MATTERMOST_DEFAULT_CHANNEL` |  | Default Mattermost channel ID for token-mode deliveries |
+| `MATTERMOST_WEBHOOK_URL` |  | Mattermost incoming webhook URL |
 | `TWILIO_ACCOUNT_SID` |  | Twilio account SID |
 | `TWILIO_AUTH_TOKEN` |  | Twilio auth token |
 | `TWILIO_WHATSAPP_FROM` |  | WhatsApp sender number (Twilio) |

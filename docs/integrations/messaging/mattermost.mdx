@@ -1,0 +1,131 @@
+---
+title: "Mattermost"
+description: "Deliver agent messages to a Mattermost channel via Personal Access Token or incoming webhook."
+---
+
+## Overview
+
+OpenSRE's Mattermost integration delivers agent-requested messages to a Mattermost channel. Useful for teams running self-hosted or cloud Mattermost workspaces.
+
+Start the interactive shell with `opensre` (no subcommand). Slash commands below are run from that REPL.
+
+<Note>
+Mattermost support is **outbound delivery only**. Two-way chat with the agent from Mattermost is not supported yet. There is no gateway inbound / `messaging pair` for Mattermost.
+</Note>
+
+## Prerequisites
+
+- A Mattermost server (self-hosted or cloud) and its base URL, e.g. `https://chat.example.com`.
+- An account with permission to create a **Personal Access Token** and post in the target channel (a dedicated bot account is recommended), or admin/integration access to create an **incoming webhook**.
+
+## Setup
+
+### Pick a mode
+
+| Mode | Credentials | Destination | Best for |
+| --- | --- | --- | --- |
+| **Personal Access Token** (recommended) | `server_url` + `auth_token` + `default_channel` (channel ID) | Any channel ID, chosen per message or defaulted to `default_channel` | Dynamic channel targeting, verifiable via `/api/v4/users/me` |
+| **Incoming webhook** | single `webhook_url` | Fixed destination chosen when the webhook is created | Simplest setup; no bot account needed |
+
+You can configure both (`token`, `webhook`, or `both` in setup). When token credentials are configured, **token mode takes precedence** over the webhook. Token mode requires a channel ID (`default_channel` for automatic deliveries/verification, or an explicit `channel` per `mattermost_send_message` call) — a channel-less token setup refuses delivery rather than silently falling back to the webhook.
+
+### Option 1: CLI setup (recommended)
+
+```bash
+opensre integrations setup mattermost
+```
+
+Interactive shell: `/integrations setup mattermost`. Choose **token**, **webhook**, or **both**. The setup prompts for:
+
+- **Token mode**: **Server URL** (`MATTERMOST_SERVER_URL`), **personal access token** (`MATTERMOST_AUTH_TOKEN`, mirrored to `.env` and `~/.opensre/credentials.json`), and **default channel ID** (`MATTERMOST_DEFAULT_CHANNEL`).
+- **Webhook mode**: **incoming webhook URL** — saved to the integration store (`~/.opensre/integrations.json`); never mirrored to `.env` or `~/.opensre/credentials.json` because the URL embeds its own secret.
+
+### Option 2: Environment variables
+
+```bash
+# Token mode
+MATTERMOST_SERVER_URL=https://chat.example.com
+MATTERMOST_AUTH_TOKEN=<personal-access-token>
+MATTERMOST_DEFAULT_CHANNEL=<channel-id>
+
+# Webhook mode (either mode alone is enough; both may be set)
+MATTERMOST_WEBHOOK_URL=https://chat.example.com/hooks/<hook-id>
+```
+
+| Variable | Description |
+| --- | --- |
+| `MATTERMOST_SERVER_URL` | Base URL of your Mattermost server (`http://` or `https://`). Required for token mode. |
+| `MATTERMOST_AUTH_TOKEN` | Personal access token. Required for token mode. Resolved via env then `~/.opensre/credentials.json`. |
+| `MATTERMOST_DEFAULT_CHANNEL` | Default Mattermost **channel ID** (not `#channel-name`). Required for verification and unattended deliveries in token mode. |
+| `MATTERMOST_WEBHOOK_URL` | Incoming webhook URL. Store/env only — never `~/.opensre/credentials.json`. Enables webhook-only delivery to its fixed destination when token credentials are absent. |
+
+<Note>
+**Credential resolution.** Token mode: integration store → `resolve_env_credential("MATTERMOST_AUTH_TOKEN")` (env then `~/.opensre/credentials.json`). Webhook mode: integration store → plain `MATTERMOST_WEBHOOK_URL` env — never `~/.opensre/credentials.json`. `MATTERMOST_SERVER_URL` and `MATTERMOST_DEFAULT_CHANNEL` stay plain env / store.
+</Note>
+
+## Credentials
+
+### Token mode: Create a Personal Access Token and find your channel ID
+
+1. Ask a Mattermost system admin to ensure Personal Access Tokens are enabled (`System Console → Integrations → Integration Management → Enable Personal Access Tokens`).
+2. Sign in to the Mattermost account that should post messages.
+3. Open **Profile → Security → Personal Access Tokens → Create Token**, enter a description (e.g. `opensre`), and copy the generated token (`auth_token`). Treat it like a password.
+4. Copy the target **channel ID** (26-character Mattermost ID, not `#channel-name`). Mattermost's `POST /api/v4/posts` API requires the channel ID: open the channel in Mattermost, select the channel name → **View Info**, and copy the **ID**.
+5. Make sure the token's account is a member of that channel.
+
+### Webhook mode: Create an incoming webhook
+
+1. Open **Integrations → Incoming Webhooks → Add Incoming Webhook** in your Mattermost team.
+2. Give it a title (e.g. `opensre`), choose the fixed **Channel** where messages should land, and select **Save**.
+3. Copy the generated **URL** (`https://<server>/hooks/<hook-id>`). Treat the whole URL like a password.
+
+<Note>
+In **webhook-only mode**, the destination is fixed at webhook creation time. Passing an explicit `channel` to `mattermost_send_message` returns a configuration error instead of silently ignoring your target.
+</Note>
+
+## Mattermost tools
+
+| Tool | What it does |
+| --- | --- |
+| `mattermost_send_message` | Send a plain-text message to `default_channel`, an explicit `channel` ID (token mode), or the webhook's fixed destination (webhook-only mode) |
+
+```json
+{
+  "name": "mattermost_send_message",
+  "arguments": {
+    "channel": "1a2b3c4d5e6f7g8h9i0j1k2l3m",
+    "message": "DB CPU is back below 70%; keeping the incident monitor open."
+  }
+}
+```
+
+- **Token mode**: delivers via `POST /api/v4/posts` using `channel` if provided, otherwise `default_channel`. Returns `configuration_error` if neither is set.
+- **Webhook-only mode**: posts to the incoming webhook's fixed destination when `channel` is omitted. Returns `configuration_error` if an explicit `channel` is passed.
+- **Limits and approval**: messages are trimmed and truncated to 4,096 characters. Sending requires user approval (`requires_approval = True`). Failed sends include an `error_type`.
+
+## Verify
+
+```bash
+opensre integrations verify mattermost
+```
+
+Interactive shell: `/integrations verify mattermost` or `/verify mattermost`.
+
+- **Token mode**: probes `GET /api/v4/users/me` with your `auth_token` and checks that `default_channel` is set. If authentication succeeds but `default_channel` is missing, verification reports status `missing` so unattended deliveries do not fail silently later.
+- **Webhook-only mode**: runs a **non-delivering reachability probe** (`POST` with `{}` and `follow_redirects=False`). A real Mattermost webhook rejects the empty payload with HTTP `400` and a `web.incoming_webhook.*` error ID without creating a post; HTTP `404` or non-Mattermost responses fail verification.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| **`Connected to Mattermost as @..., but no default_channel is configured.`** | Set `MATTERMOST_DEFAULT_CHANNEL` to a Mattermost channel ID (not `#channel-name`) or re-run `opensre integrations setup mattermost`. |
+| **`Mattermost auth failed: auth_token is invalid or expired.`** | Regenerate the Personal Access Token under **Profile → Security → Personal Access Tokens**. |
+| **Delivery fails with channel-not-found or permission error** | Confirm you passed the 26-character Mattermost **channel ID** (from **View Info**) rather than `#channel-name`, and that the token's user is a member of the channel. |
+| **`An explicit channel needs token credentials`** | Omit `channel` when using webhook-only mode, or configure `server_url` and `auth_token`. |
+| **`Mattermost webhook returned 404`** | Re-copy the full enabled webhook URL from **Integrations → Incoming Webhooks**. |
+
+## Security
+
+- Prefer a dedicated bot account and Personal Access Token with access scoped only to the channels it needs.
+- Treat `MATTERMOST_AUTH_TOKEN` and `MATTERMOST_WEBHOOK_URL` like passwords; webhook URLs embed their secret and are excluded from `~/.opensre/credentials.json` and logs.
+- Store secrets in the integration store, `~/.opensre/credentials.json`, or your secret manager — never in source control.

@@ -21,6 +21,11 @@ from config.constants.buzz import (
     BUZZ_RELAY_URL_ENV,
 )
 from config.constants.discord import DISCORD_BOT_TOKEN_ENV
+from config.constants.mattermost import (
+    MATTERMOST_AUTH_TOKEN_ENV,
+    MATTERMOST_SERVER_URL_ENV,
+    MATTERMOST_WEBHOOK_URL_ENV,
+)
 from config.constants.rocketchat import (
     ROCKETCHAT_AUTH_TOKEN_ENV,
     ROCKETCHAT_SERVER_URL_ENV,
@@ -199,6 +204,45 @@ def resolve_rocketchat_credentials(task_params: dict[str, str]) -> dict[str, str
     return resolved
 
 
+def resolve_mattermost_credentials(task_params: dict[str, str]) -> dict[str, str]:
+    """Resolve Mattermost credentials from task params, integration store, or env.
+
+    Priority: task.params > integration store > environment variable (then keyring
+    for the PAT), applied per key. Returns whichever of ``server_url``/``auth_token``
+    (token mode) and ``webhook_url`` (webhook mode) could be resolved.
+
+    Webhook URLs stay store/env only — never ``resolve_env_credential`` / keyring
+    (same rule as Slack ``SLACK_WEBHOOK_URL``).
+    """
+    resolved: dict[str, str] = {}
+
+    server_url = task_params.get("server_url", "").strip()
+    if not server_url:
+        server_url = _get_integration_credential("mattermost", "server_url").strip()
+    if not server_url:
+        server_url = os.getenv(MATTERMOST_SERVER_URL_ENV, "").strip()
+    if server_url:
+        resolved["server_url"] = server_url
+
+    auth = _resolve_credentials(
+        task_params,
+        service="mattermost",
+        credential_key="auth_token",
+        env_vars=(MATTERMOST_AUTH_TOKEN_ENV,),
+    )
+    resolved.update(auth)
+
+    webhook_url = task_params.get("webhook_url", "").strip()
+    if not webhook_url:
+        webhook_url = _get_integration_credential("mattermost", "webhook_url").strip()
+    if not webhook_url:
+        webhook_url = os.getenv(MATTERMOST_WEBHOOK_URL_ENV, "").strip()
+    if webhook_url:
+        resolved["webhook_url"] = webhook_url
+
+    return resolved
+
+
 def resolve_buzz_credentials(task_params: dict[str, str]) -> dict[str, str]:
     """Resolve Buzz credentials from task params, integration store, or env.
 
@@ -303,6 +347,7 @@ def requires_explicit_chat_id(provider: str, task_params: dict[str, str] | None 
 __all__ = [
     "requires_explicit_chat_id",
     "resolve_discord_credentials",
+    "resolve_mattermost_credentials",
     "resolve_rocketchat_credentials",
     "resolve_slack_credentials",
     "resolve_slack_default_chat_id",

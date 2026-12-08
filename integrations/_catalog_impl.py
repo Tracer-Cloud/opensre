@@ -127,6 +127,12 @@ from config.constants.mariadb import (
     MARIADB_SSL_ENV,
     MARIADB_USERNAME_ENV,
 )
+from config.constants.mattermost import (
+    MATTERMOST_AUTH_TOKEN_ENV,
+    MATTERMOST_DEFAULT_CHANNEL_ENV,
+    MATTERMOST_SERVER_URL_ENV,
+    MATTERMOST_WEBHOOK_URL_ENV,
+)
 from config.constants.mcp import MCP_SERVERS_INSTANCES_ENV, MCP_SERVERS_SERVICE
 from config.constants.mongodb import (
     MONGODB_AUTH_SOURCE_ENV,
@@ -271,6 +277,7 @@ from integrations.config_models import (
     IncidentIoIntegrationConfig,
     JiraIntegrationConfig,
     KubernetesIntegrationConfig,
+    MattermostConfig,
     PagerDutyIntegrationConfig,
     RailwayIntegrationConfig,
     RocketChatConfig,
@@ -306,6 +313,7 @@ from integrations.jira import classify as _classify_jira
 from integrations.kubernetes import classify as _classify_kubernetes
 from integrations.mariadb import build_mariadb_config
 from integrations.mariadb import classify as _classify_mariadb
+from integrations.mattermost.config import classify as _classify_mattermost
 from integrations.mcp_servers import classify as _classify_mcp_servers
 from integrations.mongodb import build_mongodb_config
 from integrations.mongodb import classify as _classify_mongodb
@@ -345,7 +353,6 @@ from integrations.registry import (
 )
 from integrations.remote_record_policy import is_remote_record, remote_credentials
 from integrations.rocketchat import classify as _classify_rocketchat
-from integrations.mattermost import classify as _classify_mattermost
 from integrations.sentry import build_sentry_config
 from integrations.sentry import classify as _classify_sentry
 from integrations.sentry_mcp import DEFAULT_SENTRY_MCP_URL, build_sentry_mcp_config
@@ -1279,6 +1286,25 @@ def load_env_integrations() -> list[dict[str, Any]]:
             _report_env_loader_failure(exc, integration="rocketchat")
         else:
             integrations.append(_active_env_record("rocketchat", rocketchat_config.model_dump()))
+
+    # PAT is keyring-backed via wizard sync_env_secret; webhook URL stays store/env only.
+    mattermost_auth_token = resolve_env_credential(MATTERMOST_AUTH_TOKEN_ENV)
+    mattermost_webhook_url = os.getenv(MATTERMOST_WEBHOOK_URL_ENV, "").strip()
+    if mattermost_auth_token or mattermost_webhook_url:
+        try:
+            mattermost_config = MattermostConfig.model_validate(
+                {
+                    "server_url": os.getenv(MATTERMOST_SERVER_URL_ENV, "").strip(),
+                    "auth_token": mattermost_auth_token,
+                    "webhook_url": mattermost_webhook_url,
+                    "default_channel": os.getenv(MATTERMOST_DEFAULT_CHANNEL_ENV, "").strip()
+                    or None,
+                }
+            )
+        except Exception as exc:
+            _report_env_loader_failure(exc, integration="mattermost")
+        else:
+            integrations.append(_active_env_record("mattermost", mattermost_config.model_dump()))
 
     # Private key is keyring-backed via wizard sync_env_secret; the rest stay
     # store/env only (relay_url, default_channel, auth_tag, buzz_path).

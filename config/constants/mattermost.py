@@ -1,8 +1,8 @@
 """Mattermost environment variable names.
 
-``MATTERMOST_WEBHOOK_URL`` is intentionally absent: the webhook URL embeds its
-own secret, so — like ``SLACK_WEBHOOK_URL`` — it is kept in the integration
-store only and never written to ``.env``.
+``MATTERMOST_WEBHOOK_URL`` stays store/env only (never mirrored to the keyring
+or credentials file) because the webhook URL embeds its own secret, matching
+``SLACK_WEBHOOK_URL``.
 """
 
 from __future__ import annotations

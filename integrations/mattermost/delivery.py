@@ -6,16 +6,11 @@ import logging
 from http import HTTPStatus
 from typing import Any
 
-from platform.common.truncation import truncate
-from platform.notifications.delivery_errors import extract_http_error
-from platform.notifications.delivery_transport import post_json
-from platform.notifications.limits import MAX_MESSAGE_SIZE
-from platform.notifications.redaction import redact_token
+from infrastructure.delivery.notifications.delivery_errors import extract_http_error
+from infrastructure.delivery.notifications.delivery_transport import post_json
+from infrastructure.delivery.notifications.redaction import redact_token
 
 logger = logging.getLogger(__name__)
-
-_ATTACHMENT_TEXT_LIMIT = MAX_MESSAGE_SIZE
-_REPORT_COLOR = "#E74C3C"
 
 
 def _mattermost_auth_headers(auth_token: str) -> dict[str, str]:
@@ -86,50 +81,3 @@ def post_mattermost_webhook(
         logger.warning("[mattermost] webhook post failed: %s", safe_error)
         return False, safe_error
     return True, ""
-
-
-def send_mattermost_report(report: str, mattermost_ctx: dict[str, Any]) -> tuple[bool, str]:
-    """Deliver an investigation report via token credentials when configured, else webhook.
-
-    Token-first, webhook-fallback — the same routing rule as
-    :class:`integrations.mattermost.alarms.MattermostAlarmDispatcher`,
-    :func:`integrations.mattermost.tools.mattermost_send_message_tool.delivery.resolve_target`,
-    and :func:`integrations.mattermost.verifier.verify_mattermost` (which probes
-    the token endpoint whenever a token is configured, regardless of whether a
-    webhook is also set).
-
-    A token without a resolvable channel does **not** fall back to the
-    webhook: like :func:`integrations.mattermost.credentials.load_credentials_from_env`,
-    a channel-less send with token credentials configured is a configuration
-    gap to surface, not license to deliver to a webhook whose destination the
-    caller never chose and ``verify_mattermost`` never probed. Falling back
-    silently here — as an earlier version of this function did — would let
-    ``opensre integrations verify mattermost`` pass (it only checks the token
-    is valid, not that a channel is configured) while report delivery quietly
-    used an unverified path.
-    """
-    attachment = {
-        "title": "Investigation Complete",
-        "text": truncate(report, _ATTACHMENT_TEXT_LIMIT, suffix="…"),
-        "color": _REPORT_COLOR,
-    }
-    server_url: str = str(mattermost_ctx.get("server_url") or "")
-    channel: str = str(mattermost_ctx.get("channel") or "")
-    auth_token: str = str(mattermost_ctx.get("auth_token") or "")
-    if server_url and auth_token:
-        if not channel:
-            return False, "No channel to deliver to: configure a default_channel."
-        posted, error, _ = post_mattermost_message(
-            server_url,
-            channel,
-            "OpenSRE Investigation",
-            auth_token,
-            attachments=[attachment],
-        )
-        return (True, "") if posted else (False, error)
-
-    webhook_url: str = str(mattermost_ctx.get("webhook_url") or "")
-    posted, error = post_mattermost_webhook(
-        webhook_url, "OpenSRE Investigation", attachments=[attachment]
-    )
-    return (True, "") if posted else (False, error)

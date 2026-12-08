@@ -389,6 +389,11 @@ EXPORTS: dict[str, str] = {
     "MARIADB_PORT_ENV": "mariadb",
     "MARIADB_SSL_ENV": "mariadb",
     "MARIADB_USERNAME_ENV": "mariadb",
+    # mattermost
+    "MATTERMOST_AUTH_TOKEN_ENV": "mattermost",
+    "MATTERMOST_DEFAULT_CHANNEL_ENV": "mattermost",
+    "MATTERMOST_SERVER_URL_ENV": "mattermost",
+    "MATTERMOST_WEBHOOK_URL_ENV": "mattermost",
     # mcp
     "MCP_AWS_PROFILE_ENV": "mcp",
     "MCP_DATADOG_API_KEY_HEADER": "mcp",

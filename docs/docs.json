@@ -208,6 +208,7 @@
               "integrations/messaging/discord",
               "integrations/messaging/telegram",
               "integrations/messaging/rocketchat",
+              "integrations/messaging/mattermost",
               "integrations/messaging/whatsapp",
               "integrations/messaging/twilio-sms"
             ]
@@ -623,6 +624,10 @@
     {
       "source": "/messaging/rocketchat",
       "destination": "/integrations/messaging/rocketchat"
+    },
+    {
+      "source": "/messaging/mattermost",
+      "destination": "/integrations/messaging/mattermost"
     },
     {
       "source": "/messaging/slack",

@@ -13,16 +13,8 @@ from integrations.mattermost.tools.mattermost_send_message_tool.models import (
 )
 
 
-def _resolved_config() -> dict[str, Any]:
-    from integrations.catalog import resolve_effective_integrations
-
-    entry = resolve_effective_integrations().get("mattermost") or {}
-    config = entry.get("config") if isinstance(entry, dict) else {}
-    return config if isinstance(config, dict) else {}
-
-
 def resolve_target(
-    channel: str, configured: dict[str, Any] | None = None
+    channel: str, config: dict[str, Any]
 ) -> tuple[MattermostDeliveryTarget | None, str]:
     """Resolve the delivery destination from the configured integration.
 
@@ -31,7 +23,6 @@ def resolve_target(
     credentials are absent — its destination is fixed at webhook-creation
     time, so an explicit channel cannot be honored in webhook-only setups.
     """
-    config = configured if configured is not None else _resolved_config()
     if not config:
         return None, "Mattermost is not configured."
 

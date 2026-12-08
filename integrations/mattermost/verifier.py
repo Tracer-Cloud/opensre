@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from infrastructure.delivery.notifications.redaction import redact_token
 from integrations.verification import register_verifier, result
 
 _INCOMING_WEBHOOK_ERROR_ID_PREFIX = "web.incoming_webhook."
@@ -39,7 +40,8 @@ def _verify_webhook(source: str, webhook_url: str) -> dict[str, str]:
     try:
         response = httpx.post(webhook_url, json={}, timeout=10, follow_redirects=False)
     except Exception as exc:
-        return result("mattermost", source, "failed", f"Mattermost webhook unreachable: {exc}")
+        safe_exc = redact_token(str(exc), webhook_url)
+        return result("mattermost", source, "failed", f"Mattermost webhook unreachable: {safe_exc}")
 
     if response.status_code == HTTPStatus.NOT_FOUND:
         return result(

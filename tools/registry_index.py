@@ -202,6 +202,13 @@ def _fallback_descriptors() -> tuple[ToolDescriptor, ...]:
             "integrations.rocketchat.tools.rocketchat_send_message_tool.tool",
         ),
         ToolDescriptor(
+            "mattermost_send_message",
+            (ToolSurface.ACTION,),
+            "mattermost",
+            None,
+            "integrations.mattermost.tools.mattermost_send_message_tool.tool",
+        ),
+        ToolDescriptor(
             "buzz_send_message",
             (ToolSurface.ACTION,),
             "buzz",

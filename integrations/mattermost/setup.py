@@ -33,8 +33,7 @@ from config.constants.mattermost import (
     MATTERMOST_SERVER_URL_ENV,
 )
 from integrations.mattermost.verifier import verify_mattermost
-from integrations.setup_flow import IntegrationSetupSpec, SetupField
-from integrations.setup_flow import SetupMode
+from integrations.setup_flow import IntegrationSetupSpec, SetupField, SetupMode
 
 SERVER_URL_FIELD = "server_url"
 AUTH_TOKEN_FIELD = "auth_token"
@@ -81,9 +80,17 @@ MATTERMOST_SETUP = IntegrationSetupSpec(
     ),
     mode_prompt="Mattermost setup:",
     modes=(
-        SetupMode(value="token", label="Personal access token", fields=(SERVER_URL_FIELD, AUTH_TOKEN_FIELD, DEFAULT_CHANNEL_FIELD)),
+        SetupMode(
+            value="token",
+            label="Personal access token",
+            fields=(SERVER_URL_FIELD, AUTH_TOKEN_FIELD, DEFAULT_CHANNEL_FIELD),
+        ),
         SetupMode(value="webhook", label="Incoming webhook", fields=(WEBHOOK_URL_FIELD,)),
-        SetupMode(value="both", label="Both token and webhook", fields=(SERVER_URL_FIELD, AUTH_TOKEN_FIELD, WEBHOOK_URL_FIELD, DEFAULT_CHANNEL_FIELD)),
+        SetupMode(
+            value="both",
+            label="Both token and webhook",
+            fields=(SERVER_URL_FIELD, AUTH_TOKEN_FIELD, WEBHOOK_URL_FIELD, DEFAULT_CHANNEL_FIELD),
+        ),
     ),
     verify=verify_mattermost,
 )

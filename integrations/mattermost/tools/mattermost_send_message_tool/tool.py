@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
-from core.tool_framework.base import BaseTool
-from core.tool_framework.tool_decorator import tool
+from core.domain.types.tools import ToolSurface
+from core.tool import BaseTool, SideEffectLevel
+from core.tool_framework import tool
 from integrations.mattermost.tools.mattermost_send_message_tool.constants import SOURCE
 from integrations.mattermost.tools.mattermost_send_message_tool.delivery import (
     dispatch_message,
@@ -29,7 +31,7 @@ class MattermostSendMessageTool(BaseTool):
     description = (
         "Send a plain-text message via the configured Mattermost integration. "
         "Use this for explicit user-requested Mattermost message actions and for "
-        "incident notifications. The tool resolves credentials internally and "
+        "incident notifications. The tool uses the selected Mattermost connection and "
         "returns structured delivery status without exposing secrets."
     )
     use_cases = [
@@ -38,7 +40,8 @@ class MattermostSendMessageTool(BaseTool):
         "Following up after an investigation with a short status update",
     ]
     requires = ["mattermost"]
-    side_effect_level = "external"
+    injected_params = ("mattermost",)
+    side_effect_level = SideEffectLevel.EXTERNAL
     requires_approval = True
     approval_reason = "Sends a message via Mattermost on your behalf."
     input_schema = {
@@ -79,8 +82,12 @@ class MattermostSendMessageTool(BaseTool):
         has_pat = bool(mattermost.get("server_url") and mattermost.get("auth_token"))
         return has_pat or bool(mattermost.get("webhook_url"))
 
-    # extract_params intentionally stays empty. It is serialized into tool-call
-    # traces, so Mattermost credentials must be resolved inside run() only.
+    def extract_params(self, sources: dict[str, Any]) -> dict[str, Any]:
+        """Inject the selected Mattermost connection from resolved integration state."""
+        mattermost = sources.get("mattermost")
+        if isinstance(mattermost, Mapping):
+            return {"mattermost": dict(mattermost)}
+        return {}
 
     def run(
         self,
@@ -100,7 +107,7 @@ class MattermostSendMessageTool(BaseTool):
 
         configured = _kwargs.get("mattermost")
         target, resolution_error = resolve_target(
-            channel, configured if isinstance(configured, dict) else None
+            channel, configured if isinstance(configured, dict) else {}
         )
         if target is None:
             return failed_result(
@@ -125,5 +132,5 @@ class MattermostSendMessageTool(BaseTool):
 
 mattermost_send_message = tool(
     MattermostSendMessageTool(),
-    surfaces=("chat", "action"),
+    surfaces=(ToolSurface.ACTION,),
 )
