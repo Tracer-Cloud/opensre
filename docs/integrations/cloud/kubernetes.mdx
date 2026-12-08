@@ -86,7 +86,7 @@ rules:
 | `kubernetes_list_pods` | List pods in a namespace with phase, readiness, and restart counts |
 | `kubernetes_get_pod_logs` | Fetch recent log lines from a pod container. With `previous=true`, read the last terminated container instead, which is where a crash-looping pod logged its failure |
 | `kubernetes_list_deployments` | List deployments with desired/ready/available replica counts |
-| `kubernetes_get_events` | List cluster events — crash loops, OOM kills, scheduling failures. Most recently seen first; `truncated` is `true` when older events were left out |
+| `kubernetes_get_events` | List cluster events — crash loops, OOM kills, scheduling failures. Most recently seen first; `truncated` is `true` when older events were left out to fit `limit`, and `partial` is `true` when the namespace holds more events than one call reads (newer ones may then be missing, so narrow `field_selector`) |
 | `kubernetes_describe_pod` | Fetch full spec, status, and container states for a single pod |
 | `kubernetes_list_nodes` | List cluster nodes with conditions, capacity, and allocatable resources |
 | `kubernetes_list_services` | List services with their type, clusterIP, ports, and selector |

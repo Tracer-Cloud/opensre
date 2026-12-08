@@ -324,7 +324,28 @@ def test_get_pod_logs_previous_reads_the_crashed_container() -> None:
     assert mock_core.read_namespaced_pod_log.call_args.kwargs["previous"] is True
 
 
-def test_get_pod_logs_previous_without_a_restart_explains_the_400() -> None:
+@pytest.mark.parametrize(
+    ("api_message", "expected", "unexpected"),
+    [
+        (
+            'previous terminated container "app" in pod "api-1" not found',
+            "has not restarted",
+            "choose one of",
+        ),
+        # Same 400 status, different cause: the fix is naming a container, not
+        # giving up on previous logs.
+        (
+            "a container name must be specified for pod api-1, choose one of: [app sidecar]",
+            "choose one of: [app sidecar]",
+            "has not restarted",
+        ),
+    ],
+)
+def test_get_pod_logs_400_reports_the_apis_reason(
+    api_message: str, expected: str, unexpected: str
+) -> None:
+    import json
+
     from kubernetes.client.exceptions import ApiException
 
     from integrations.kubernetes.client import KubernetesClient
@@ -332,17 +353,17 @@ def test_get_pod_logs_previous_without_a_restart_explains_the_400() -> None:
     client = KubernetesClient(
         KubernetesIntegrationConfig.model_validate({"kubeconfig": _MINIMAL_KUBECONFIG})
     )
+    exc = ApiException(status=HTTPStatus.BAD_REQUEST, reason="Bad Request")
+    exc.body = json.dumps({"kind": "Status", "message": api_message})
     mock_core = MagicMock()
-    mock_core.read_namespaced_pod_log.side_effect = ApiException(
-        status=HTTPStatus.BAD_REQUEST, reason="Bad Request"
-    )
+    mock_core.read_namespaced_pod_log.side_effect = exc
 
     with patch.object(client, "_get_clients", return_value=(mock_core, MagicMock(), MagicMock())):
         result = client.get_pod_logs(namespace="demo", pod_name="api-1", previous=True)
 
     assert result["success"] is False
-    assert "has not restarted" in result["error"]
-    assert "previous=false" in result["error"]
+    assert expected in result["error"]
+    assert unexpected not in result["error"]
 
 
 def _event(name: str, **times: datetime | None) -> MagicMock:
@@ -386,6 +407,7 @@ def test_get_events_keeps_the_newest_events_when_truncating() -> None:
     assert [e["name"] for e in result["events"]] == ["newest-event-time-only", "middle"]
     assert result["events"][0]["last_timestamp"] == (base + timedelta(minutes=10)).isoformat()
     assert result["truncated"] is True
+    assert result["partial"] is False
     # The server-side page is wider than the caller's limit, so sorting sees more than it returns.
     assert mock_core.list_namespaced_event.call_args.kwargs["limit"] > 2
 

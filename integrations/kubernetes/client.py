@@ -13,6 +13,7 @@ Supports two auth paths:
 
 from __future__ import annotations
 
+import json
 import logging
 from http import HTTPStatus
 from typing import Any, cast
@@ -37,6 +38,18 @@ _DEFAULT_LIMIT = 50
 # Events are read up to this many per call, ordered newest first, then cut to
 # the caller's limit; the API itself returns them in storage order.
 _EVENT_READ_CAP = 1000
+# The pod-log endpoint's message when a container has no terminated instance.
+_NO_PREVIOUS_CONTAINER = "previous terminated container"
+
+
+def _api_error_message(exc: ApiException) -> str:
+    """The ``message`` of the Status object in *exc*'s body, or ``""``."""
+    try:
+        status = json.loads(exc.body or "")
+    except (TypeError, ValueError):
+        return ""
+    message = status.get("message") if isinstance(status, dict) else None
+    return message.strip() if isinstance(message, str) else ""
 
 
 # Resource types that carry env vars and require value redaction before returning to the LLM.
@@ -300,16 +313,18 @@ class KubernetesClient:
                 "total": len(lines),
             }
         except ApiException as exc:
-            if previous and exc.status == HTTPStatus.BAD_REQUEST:
-                # The API answers 400 when the container has no terminated instance.
-                return {
-                    "success": False,
-                    "error": (
+            if exc.status == HTTPStatus.BAD_REQUEST:
+                # 400 covers several fixable inputs (no previous instance, a missing or
+                # unknown container name); the API's own message says which.
+                detail = _api_error_message(exc)
+                if previous and _NO_PREVIOUS_CONTAINER in detail:
+                    detail = (
                         f"No previous container logs for pod {pod_name}: it has not "
                         "restarted, or its last instance was already removed. "
                         "Retry with previous=false."
-                    ),
-                }
+                    )
+                if detail:
+                    return {"success": False, "error": f"Kubernetes API error 400: {detail}"}
             capture_service_error(
                 exc, logger=logger, integration="kubernetes", method="get_pod_logs"
             )
@@ -383,7 +398,8 @@ class KubernetesClient:
                 kwargs["field_selector"] = field_selector
             event_list = core_v1.list_namespaced_event(namespace=namespace, **kwargs)
             ordered = newest_first(list(event_list.items or []))
-            more_on_server = bool(getattr(event_list.metadata, "_continue", None))
+            # More events than one read covers: the order is only within what was read.
+            partial = bool(getattr(event_list.metadata, "_continue", None))
             events = []
             for ev in ordered[: max(limit, 0)]:
                 meta = ev.metadata
@@ -412,7 +428,8 @@ class KubernetesClient:
                 "success": True,
                 "events": events,
                 "total": len(events),
-                "truncated": more_on_server or len(ordered) > len(events),
+                "truncated": len(ordered) > len(events),
+                "partial": partial,
             }
         except ApiException as exc:
             capture_service_error(exc, logger=logger, integration="kubernetes", method="get_events")
