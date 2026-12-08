@@ -549,3 +549,43 @@ def test_only_read_calls_may_run_beside_other_reads(
     tool = _registered(github_cli)
 
     assert tool.call_is_concurrency_safe({"args": args}) is runs_beside_other_reads
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["api", "repos/o/r/keys", "-f", "key=ssh-ed25519 AAAA", "-F", "read_only=false"],
+        ["api", "-X", "POST", "repos/o/r/actions/workflows/ci.yml/dispatches"],
+        ["api", "--method=POST", "repos/o/r/actions/runs/1/rerun"],
+        ["api", "-XPUT", "repos/o/r/collaborators/someone"],
+        ["api", "-X", "PATCH", "repos/o/r", "-f", "visibility=public"],
+        ["api", "-X", "DELETE", "repos/o/r"],
+        [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation { deleteBranchProtectionRule(input: {}) { clientMutationId } }",
+        ],
+        ["repo", "deploy-key", "add", "key.pub"],
+        ["repo", "delete", "o/r", "--yes"],
+        ["variable", "set", "DEPLOY_TARGET"],
+    ],
+)
+def test_access_and_ci_writes_are_refused_through_any_gh_route(args: list[str]) -> None:
+    assert denied_gh_command(args) is not None
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["api", "repos/o/r/keys"],
+        ["api", "-X", "GET", "repos/o/r/collaborators", "--jq", ".[].login"],
+        ["api", "repos/o/r"],
+        ["api", "repos/o/r/issues", "-f", "title=bug"],
+        ["api", "graphql", "-f", "query=query { viewer { login } }"],
+        ["repo", "deploy-key", "list"],
+        ["variable", "list"],
+    ],
+)
+def test_reads_and_ordinary_writes_still_run(args: list[str]) -> None:
+    assert denied_gh_command(args) is None
