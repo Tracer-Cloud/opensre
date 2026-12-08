@@ -36,6 +36,7 @@ from integrations.greptimedb.sql_builder import (
     describe_records_to_columns,
     quote_qualified_name,
     resolve_log_columns,
+    service_name_from_attributes,
     sql_payload_to_columns,
 )
 
@@ -99,13 +100,20 @@ def _normalize_record(
     if isinstance(timestamp, datetime):
         timestamp = timestamp.astimezone(UTC).isoformat()
     severity = str(record.get(columns.severity) or "").strip().upper() if columns.severity else ""
+    if columns.service:
+        service = str(record.get(columns.service) or "")
+    elif columns.service_json:
+        # OTLP logs: the service lives in the resource attributes JSON.
+        service = service_name_from_attributes(record.get(columns.service_json))
+    else:
+        service = ""
     return {
         "timestamp": timestamp,
         "message": str(
             record.get(columns.message, "") if record.get(columns.message) is not None else ""
         ),
         "severity": severity,
-        "service": str(record.get(columns.service) or "") if columns.service else "",
+        "service": service,
         "trace_id": str(record.get(columns.trace_id) or "") if columns.trace_id else "",
         "host": str(record.get(columns.host) or "") if columns.host else "",
         "attributes": {key: value for key, value in record.items() if key not in columns.named},
@@ -149,6 +157,7 @@ def _normalize_logs(
             "service": columns.service,
             "trace_id": columns.trace_id,
             "host": columns.host,
+            "service_json": columns.service_json,
         },
     }
     summary = summarize_counts(total, len(compacted_logs), "logs")
@@ -302,11 +311,7 @@ def query_greptimedb_logs(
     conflict = config.auth_conflict()
     if not config.is_configured or conflict:
         return masked_tool_unavailable(SOURCE, conflict or _NOT_CONFIGURED, logs=[])
-    table = (table or "").strip()
-    if not table:
-        return masked_tool_unavailable(
-            SOURCE, "No logs table: set GREPTIMEDB_LOGS_TABLE or pass `table`.", logs=[]
-        )
+    table = (table or "").strip() or DEFAULT_GREPTIMEDB_LOGS_TABLE
     try:
         qualified_table = quote_qualified_name(table)
     except ValueError as exc:

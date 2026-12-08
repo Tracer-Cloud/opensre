@@ -19,6 +19,7 @@ from integrations.greptimedb.sql_builder import (
     quote_string,
     resolve_log_columns,
     resolve_trace_columns,
+    service_name_from_attributes,
     severity_values,
     utc_timestamp,
 )
@@ -253,3 +254,46 @@ def test_resolve_trace_columns_recognizes_the_native_otlp_status_column() -> Non
         ColumnInfo("span_status_code", "String", "TAG"),
     ]
     assert resolve_trace_columns(columns).status == "span_status_code"
+
+
+def test_otlp_log_table_resolves_service_from_resource_attributes_json() -> None:
+    columns = [
+        ColumnInfo("timestamp", "TimestampNanosecond", "TIMESTAMP"),
+        ColumnInfo("trace_id", "String", "FIELD"),
+        ColumnInfo("severity_text", "String", "FIELD"),
+        ColumnInfo("body", "String", "FIELD"),
+        ColumnInfo("log_attributes", "Json", "FIELD"),
+        ColumnInfo("resource_attributes", "Json", "FIELD"),
+    ]
+    resolved = resolve_log_columns(columns)
+    assert (resolved.time, resolved.message, resolved.severity, resolved.trace_id) == (
+        "timestamp",
+        "body",
+        "severity_text",
+        "trace_id",
+    )
+    assert resolved.service is None and resolved.service_json == "resource_attributes"
+    statement = build_logs_query(
+        "public.opentelemetry_logs",
+        resolved,
+        start=_START,
+        service="cart",
+        severity="error",
+        limit=10,
+    )
+    assert "json_get_string(\"resource_attributes\", '$.\"service.name\"') = 'cart'" in statement, (
+        statement
+    )
+    assert "lower(\"severity_text\") IN ('error', 'err', 'fatal', 'critical', 'crit')" in statement
+    # A dedicated service column still wins over the JSON fallback.
+    with_service = [*columns, ColumnInfo("service_name", "String", "TAG")]
+    assert resolve_log_columns(with_service).service == "service_name"
+    assert resolve_log_columns(with_service).service_json is None
+
+
+def test_service_name_from_attributes_accepts_objects_and_json_text() -> None:
+    assert service_name_from_attributes({"service.name": "cart", "other": 1}) == "cart"
+    assert service_name_from_attributes('{"service.name": "frontend"}') == "frontend"
+    assert service_name_from_attributes({"k": "v"}) == ""
+    assert service_name_from_attributes("not json") == ""
+    assert service_name_from_attributes(None) == ""

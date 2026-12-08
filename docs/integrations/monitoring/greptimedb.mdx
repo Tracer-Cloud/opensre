@@ -17,7 +17,7 @@ OpenSRE talks to GreptimeDB's **HTTP API**: SQL through `POST /v1/sql` for logs 
 | `list_greptimedb_tables` | List databases/tables, or describe one table's columns with TAG/TIMESTAMP/FIELD types |
 | `query_greptimedb_sql` | Run one read-only SQL statement (`SELECT`/`WITH`/`SHOW`/`DESCRIBE`/`EXPLAIN`); writes are refused |
 
-Log and span tables are read through the columns `DESCRIBE` reveals, so the default `logs` table, an OTLP-ingested table, or a custom pipeline's table all work without configuration beyond the table name. Start with `list_greptimedb_tables` when you do not know the names.
+Log and span tables are read through the columns `DESCRIBE` reveals, so GreptimeDB's OTLP tables (`opentelemetry_logs`, `opentelemetry_traces`), a custom pipeline's table, or any other log/span table work without configuration beyond the table name. For OTLP logs the `service` filter reads `service.name` from the resource attributes JSON. Start with `list_greptimedb_tables` when you do not know the names.
 
 ## Prerequisites
 
@@ -52,8 +52,8 @@ The optional settings below (`GREPTIMEDB_LOGS_TABLE`, `GREPTIMEDB_TRACES_TABLE`,
 | `GREPTIMEDB_URL` |  | Host as an HTTP endpoint, e.g. `http://greptimedb.internal:4000` |
 | `GREPTIMEDB_DATABASE` |  | Database to query (required) |
 | `GREPTIMEDB_USERNAME` / `GREPTIMEDB_PASSWORD` |  | Basic-auth credentials (both required) |
-| `GREPTIMEDB_LOGS_TABLE` | `logs` | Table `query_greptimedb_logs` reads; schema-qualified names are fine |
-| `GREPTIMEDB_TRACES_TABLE` | `opentelemetry_trace` | Table `query_greptimedb_traces` reads |
+| `GREPTIMEDB_LOGS_TABLE` | `opentelemetry_logs` | Table `query_greptimedb_logs` reads (GreptimeDB's OTLP log table by default); schema-qualified names are fine |
+| `GREPTIMEDB_TRACES_TABLE` | `opentelemetry_traces` | Table `query_greptimedb_traces` reads (GreptimeDB's OTLP span table by default) |
 | `GREPTIMEDB_TIMEOUT_SECONDS` | `10` | Per-request timeout |
 | `GREPTIMEDB_MAX_RESULTS` | `100` | Ceiling on rows/series per query (hard cap `200`) |
 | `GREPTIMEDB_INSTANCES` |  | JSON array of named instances (see [Multiple instances](#multiple-instances)) |
@@ -75,7 +75,7 @@ export GREPTIMEDB_INSTANCES='[{"name":"prod","endpoint":"http://greptimedb-prod.
 
 | Parameter | Required | Description |
 | --- | --- | --- |
-| `service` |  | Exact service name (resolved from `service_name`/`service`/`app` columns) |
+| `service` |  | Exact service name — from a `service_name`/`service` column, or for OTLP log tables from `resource_attributes` → `service.name` |
 | `severity` |  | `ERROR`, `WARN`, `INFO`… matched case-insensitively; `ERROR` also matches `FATAL`/`CRITICAL` |
 | `keywords` |  | Words the message must contain (all of them) |
 | `trace_id` |  | Follow one trace |

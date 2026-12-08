@@ -12,6 +12,7 @@ exposes each column's semantic type) and falls back to conventional names.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -60,6 +61,11 @@ _SERVICE_CANDIDATES = (
 )
 _TRACE_CANDIDATES = ("trace_id", "traceid", "trace.id", "traceid", "trace")
 _HOST_CANDIDATES = ("host", "hostname", "host_name", "host.name", "node_name", "pod_name")
+#: OTLP log tables carry no service column: ``service.name`` lives in the
+#: resource attributes JSON (GreptimeDB's ``opentelemetry_logs``).
+_SERVICE_JSON_CANDIDATES = ("resource_attributes", "log_attributes", "resource")
+SERVICE_NAME_JSON_KEY = "service.name"
+SERVICE_NAME_JSON_PATH = '$."service.name"'
 _TRACE_ID_CANDIDATES = ("trace_id", "traceid", "trace.id", "trace")
 _SPAN_ID_CANDIDATES = ("span_id", "spanid", "span.id")
 _PARENT_CANDIDATES = ("parent_span_id", "parent_spanid", "parent_span_id", "parent_id")
@@ -207,6 +213,8 @@ class LogColumns:
     service: str | None = None
     trace_id: str | None = None
     host: str | None = None
+    service_json: str | None = None
+    """A JSON attributes column holding ``service.name`` when the table has no service column."""
 
     @property
     def named(self) -> tuple[str, ...]:
@@ -286,14 +294,40 @@ def resolve_log_columns(columns: list[ColumnInfo]) -> LogColumns:
     if not message_column:
         raise ValueError("the table has no message column to read log lines from")
 
+    service_column = _first_match(columns, _SERVICE_CANDIDATES)
     return LogColumns(
         time=time_column,
         message=message_column,
         severity=_first_match(columns, _SEVERITY_CANDIDATES),
-        service=_first_match(columns, _SERVICE_CANDIDATES),
+        service=service_column,
         trace_id=_first_match(columns, _TRACE_CANDIDATES),
         host=_first_match(columns, _HOST_CANDIDATES),
+        # Only needed when there is no dedicated service column (OTLP logs);
+        # resource attributes win over log attributes regardless of column order.
+        service_json=_first_json_service_column(columns) if not service_column else None,
     )
+
+
+def _first_json_service_column(columns: list[ColumnInfo]) -> str | None:
+    by_lower = {column.name.lower(): column for column in columns}
+    for candidate in _SERVICE_JSON_CANDIDATES:
+        column = by_lower.get(candidate)
+        if column is not None and column.data_type.lower().startswith("json"):
+            return column.name
+    return None
+
+
+def service_name_from_attributes(attributes: Any) -> str:
+    """``service.name`` from a JSON attributes value (object or JSON text); ``""`` when absent."""
+    if isinstance(attributes, str):
+        try:
+            attributes = json.loads(attributes)
+        except ValueError:
+            return ""
+    if isinstance(attributes, dict):
+        value = attributes.get(SERVICE_NAME_JSON_KEY)
+        return str(value) if value is not None else ""
+    return ""
 
 
 @dataclass(frozen=True)
@@ -434,7 +468,7 @@ def build_logs_query(
     """
     if severity and not columns.severity:
         raise UnsupportedFilter("severity", table)
-    if service and not columns.service:
+    if service and not columns.service and not columns.service_json:
         raise UnsupportedFilter("service", table)
     if trace_id and not columns.trace_id:
         raise UnsupportedFilter("trace_id", table)
@@ -444,6 +478,12 @@ def build_logs_query(
         clauses.append(f"lower({quote_identifier(columns.severity)}) IN ({values})")
     if service and columns.service:
         clauses.append(f"{quote_identifier(columns.service)} = {quote_string(service)}")
+    elif service and columns.service_json:
+        # OTLP logs: the service lives in the resource attributes JSON.
+        clauses.append(
+            f"json_get_string({quote_identifier(columns.service_json)}, "
+            f"{quote_string(SERVICE_NAME_JSON_PATH)}) = {quote_string(service)}"
+        )
     if trace_id and columns.trace_id:
         clauses.append(f"{quote_identifier(columns.trace_id)} = {quote_string(trace_id)}")
     keywords = [keyword.strip() for keyword in keywords if keyword and keyword.strip()]
@@ -477,6 +517,7 @@ __all__ = [
     "quote_string",
     "resolve_log_columns",
     "resolve_trace_columns",
+    "service_name_from_attributes",
     "severity_values",
     "sql_payload_to_columns",
     "utc_timestamp",

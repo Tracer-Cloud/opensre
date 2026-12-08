@@ -481,8 +481,8 @@ Mirror conversation history and memory to a user-owned object store. Details: [R
 | `GREPTIMEDB_DATABASE` |  | Database to query (required) |
 | `GREPTIMEDB_USERNAME` |  | Basic-auth username (required) |
 | `GREPTIMEDB_PASSWORD` |  | Basic-auth password (required) |
-| `GREPTIMEDB_LOGS_TABLE` | `logs` | Log table read by `query_greptimedb_logs` |
-| `GREPTIMEDB_TRACES_TABLE` | `opentelemetry_trace` | Spans table read by `query_greptimedb_traces` |
+| `GREPTIMEDB_LOGS_TABLE` | `opentelemetry_logs` | Log table read by `query_greptimedb_logs` |
+| `GREPTIMEDB_TRACES_TABLE` | `opentelemetry_traces` | Spans table read by `query_greptimedb_traces` |
 | `GREPTIMEDB_TIMEOUT_SECONDS` | `10` | Per-request timeout |
 | `GREPTIMEDB_MAX_RESULTS` | `100` | Row/series ceiling per query (hard cap 200) |
 | `GREPTIMEDB_INSTANCES` |  | JSON array of named instances |

@@ -42,13 +42,14 @@ DEFAULT_GREPTIMEDB_MAX_RESULTS = 100
 #: Hard ceiling on any row cap, so a model-supplied ``limit`` can never ask the
 #: server for an unbounded page.
 GREPTIMEDB_MAX_RESULTS_HARD_CAP = 200
-#: GreptimeDB's logs data model: log tables live in the ``logs`` schema and the
-#: default pipeline writes to a table of this name. Configurable because older
-#: releases and custom pipelines name it differently.
-DEFAULT_GREPTIMEDB_LOGS_TABLE = "logs"
-#: OpenTelemetry spans as written by GreptimeDB's OTLP ingestion. Configurable
-#: for the same reason: newer releases moved traces under a ``traces`` schema.
-DEFAULT_GREPTIMEDB_TRACES_TABLE = "opentelemetry_trace"
+#: Where GreptimeDB's OTLP ingestion writes log records (verified on v1.3.2:
+#: ``timestamp``, ``severity_text``, ``body``, ``trace_id``, JSON attributes).
+#: Configurable for custom pipelines, which may name their table differently.
+DEFAULT_GREPTIMEDB_LOGS_TABLE = "opentelemetry_logs"
+#: Where GreptimeDB's OTLP ingestion writes spans (``trace_id``, ``span_id``,
+#: ``parent_span_id`` null for roots, ``service_name``, ``span_name``,
+#: ``duration_nano``, ``span_status_code``).
+DEFAULT_GREPTIMEDB_TRACES_TABLE = "opentelemetry_traces"
 
 
 class GreptimeDBConfig(StrictConfigModel):

@@ -71,9 +71,16 @@ _ROOT_PARENT_IDS: frozenset[str] = frozenset({"", "0" * 16, "0" * 32})
 """Parent ids that mark a root span: empty, or the all-zero id some exporters write."""
 
 
-def _is_root_parent(parent_span_id: str | None) -> bool:
-    """Only a *known* parent id can mark a root; ``None`` means the table has no parent column."""
-    return parent_span_id is not None and parent_span_id.strip().lower() in _ROOT_PARENT_IDS
+def _is_root_parent(parent_span_id: str | None, parent_known: bool) -> bool:
+    """A root is a *known* parent id that is null, empty, or the all-zero id some exporters write.
+
+    ``parent_known=False`` (the table has no parent-span column) can never mark a root.
+    """
+    if not parent_known:
+        return False
+    if parent_span_id is None:
+        return True
+    return parent_span_id.strip().lower() in _ROOT_PARENT_IDS
 
 
 def _span(record: dict[str, Any], columns: TraceColumns, types: dict[str, str]) -> dict[str, Any]:
@@ -86,10 +93,10 @@ def _span(record: dict[str, Any], columns: TraceColumns, types: dict[str, str]) 
     raw_parent = record.get(columns.parent_span_id) if columns.parent_span_id else None
     return {
         "span_id": str(record.get(columns.span_id) or "") if columns.span_id else "",
-        # ``None`` when the table cannot say — never mistaken for "no parent".
-        "parent_span_id": str(raw_parent)
-        if columns.parent_span_id and raw_parent is not None
-        else None,
+        # Null for a root (OTLP: ``parent_span_id IS NULL``); ``parent_known`` says
+        # whether the table can tell a root from a child at all.
+        "parent_span_id": str(raw_parent) if raw_parent is not None else None,
+        "parent_known": columns.parent_span_id is not None,
         "name": str(record.get(columns.span_name) or "") if columns.span_name else "",
         "service": str(record.get(columns.service) or "") if columns.service else "",
         "start": iso_from_epoch_seconds(seconds)
@@ -119,7 +126,9 @@ def group_spans_into_traces(
         # A root is inferred only from a known parent id: a service filter (or the
         # row cap) can leave only children, and a table without a parent-span column
         # cannot tell a root from a child — the earliest span is never assumed.
-        roots = [span for span in spans if _is_root_parent(span["parent_span_id"])]
+        roots = [
+            span for span in spans if _is_root_parent(span["parent_span_id"], span["parent_known"])
+        ]
         root = roots[0] if roots else None
         error = any(span["error"] for span in spans)
         trace: dict[str, Any] = {
