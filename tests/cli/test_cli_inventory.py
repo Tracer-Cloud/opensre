@@ -29,6 +29,7 @@ EXPECTED_VISIBLE_COMMANDS = frozenset(
         "integrations",
         "knowledge",
         "login",
+        "mcp",
         "messaging",
         "model",
         "onboard",

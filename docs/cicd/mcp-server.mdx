@@ -1,0 +1,99 @@
+---
+title: "Use OpenSRE from your coding agent"
+description: "Run OpenSRE as an MCP server so Claude Code, Cursor, and other MCP clients can diagnose and fix red CI."
+---
+
+`opensre mcp serve` runs OpenSRE as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdin and stdout. Add it to your coding agent and you can ask it why CI failed, how reliable a repository's CI is, or to push a fix, without leaving the editor. Every tool call runs one full OpenSRE investigation, the same one `opensre ask` runs, on your machine with your configured model and integrations.
+
+## Before you begin
+
+- OpenSRE installed and signed in, or a model configured with `opensre login`. See [Install](/install).
+- GitHub connected: `opensre integrations setup github`. Fixing CI also needs Contents and Pull requests write access on the repository.
+- An MCP client that can start a local command, such as Claude Code or Cursor.
+
+## Add the server
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add opensre -- opensre mcp serve
+    ```
+  </Tab>
+  <Tab title="Cursor and other clients">
+    Add this to the client's MCP configuration (for Cursor, `.cursor/mcp.json` in the project or `~/.cursor/mcp.json`):
+
+    ```json
+    {
+      "mcpServers": {
+        "opensre": {
+          "command": "opensre",
+          "args": ["mcp", "serve"]
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+If the client can't find `opensre`, use the full path that `which opensre` prints.
+
+Then ask your agent things like:
+
+```text
+why did CI fail on acme/api#412?
+how reliable has CI been on acme/api over the last 14 days?
+which PRs in acme have failing CI right now?
+```
+
+## Tools
+
+| Tool | What it does | Arguments | Writes |
+| --- | --- | --- | --- |
+| `diagnose_ci_failure` | Reads the failing jobs' logs, says whether the code or CI itself caused the failure, cites the log lines, and proposes a fix | `target` (required): a run URL, a pull request (URL or `owner/repo#number`), or a branch (`owner/repo@branch`) | No |
+| `analyze_ci_reliability` | Failure rate, CI-caused versus code-caused failures, developer hours lost, and red time on the default branch | `repository` (required, `owner/repo`), `days` (optional, 1–365, default `30`) | No |
+| `find_failing_ci` | Every pull request and branch whose CI is failing, with the failing checks | `owner` (optional: an owner or `owner/repo`; default: everything your GitHub connection can see) | No |
+| `ask` | Any CI/CD or incident question, or a reply to a question OpenSRE asked | `prompt` (required), `session_id` (optional) | Only what the server's flags allow, see below |
+| `fix_failing_ci` | Fixes failing checks and pushes the fix: to the pull request's branch, or to a new repair branch for a branch target. Never force-pushes | `target` (required), `instructions` (optional) | Yes. Only offered with `--allow-ci-fixes` |
+| `continue_ci_fix` | Continues a `fix_failing_ci` session: answers its question or adds guidance, keeping the fix approval | `session_id` (required), `prompt` (required) | Yes. Only offered with `--allow-ci-fixes` |
+
+Each result ends with an OpenSRE session id and names the tool to continue it with. To follow up, or to answer a question OpenSRE asked instead of finishing, call that tool with the `session_id`: `continue_ci_fix` for a fix session, so it can still push the fix, and `ask` for everything else. `ask` runs with only the server's own approvals, so a fix session continued through `ask` stops before pushing.
+
+## Approvals
+
+The server runs without anyone at an OpenSRE prompt, so it follows the same fail-closed rules as [`opensre ask`](/guides/headless-cli): read-only steps run, and any step that changes something outside your machine is refused unless the server was started with authority for it. A refused step ends the call with an error that names the tool and the flag that allows it.
+
+| Flag | Effect |
+| --- | --- |
+| *(none)* | Read-only. Every tool works; `ask` stops at any gated step and `fix_failing_ci` is not offered |
+| `--allow-ci-fixes` | Offers `fix_failing_ci` and `continue_ci_fix`. Each call to them may run the CI fix tool (`fix_github_pr_ci`) and nothing else that is gated |
+| `--allowed-tool TOOL` | Allows `TOOL` in `ask`, `fix_failing_ci`, and `continue_ci_fix` calls. Repeat for more tools |
+| `--dangerously-bypass-approvals` | Allows every gated tool in `ask`, `fix_failing_ci`, and `continue_ci_fix` calls. Use only in a sandbox |
+
+`diagnose_ci_failure`, `analyze_ci_reliability` and `find_failing_ci` never get these approvals: they stay read-only whatever flags the server has, so a client can safely auto-approve them.
+
+For example, to let your agent push CI fixes:
+
+```bash
+claude mcp add opensre -- opensre mcp serve --allow-ci-fixes
+```
+
+Your MCP client still asks you before it calls a tool, according to its own settings. `fix_failing_ci` and `continue_ci_fix` are marked as not read-only, so clients that auto-approve read-only tools still ask for it.
+
+## Things to know
+
+- **Calls take minutes.** A diagnosis reads logs and tests hypotheses; a fix waits for the new checks. If your client times out tool calls, raise its limit (Claude Code: set `MCP_TOOL_TIMEOUT`, in milliseconds). Progress notifications report which step OpenSRE is on.
+- **One investigation at a time.** Calls made while one is running wait for it to finish.
+- **Cancelling** a call in the client stops the investigation at its next step. A push that already happened is not undone.
+- **Logs go to stderr.** Debug output (`--debug` or `TRACER_VERBOSE=1`) and errors are written to the server's stderr, which MCP clients keep as the server's log; stdout carries only MCP messages.
+- **Sessions are saved** like `opensre ask` sessions, so you can continue one later with `opensre ask --resume <session-id>`.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| The client shows no `opensre` tools | Run `opensre mcp serve` in a terminal: it should print `OpenSRE MCP server ready on stdio.` and wait. If the command is not found, use its full path in the client config. |
+| `No API key is set` or a sign-in error | Run `opensre account login`, or `opensre login` for your own model provider. |
+| `The OpenSRE MCP server is not authorized to run: …` | The task needed a gated tool. Restart the server with the flag the message names, or use `fix_failing_ci` with `--allow-ci-fixes` for CI fixes. |
+| `This tool is read-only, so OpenSRE stopped before running: …` | A read tool's task needed a gated step. Use `fix_failing_ci` for CI fixes, or `ask` on a server started with the flag the message names. |
+| `OpenSRE did not complete the request (ErrorType)` | The client gets only the error type, so no provider or account details leave your machine. The full message and its suggested fix are on the server's stderr, which your MCP client usually keeps in its MCP log. |
+| `fix_failing_ci` or `continue_ci_fix` is missing | Start the server with `--allow-ci-fixes`, then reconnect the client. |

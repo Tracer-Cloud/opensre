@@ -228,6 +228,23 @@ def _reset_tool_prefetches() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _reset_runtime_flags() -> Iterator[None]:
+    """Clear the process-wide CLI flags that ``--json``/``--verbose`` set.
+
+    A ``CliRunner`` invocation of the root command stores them globally, so a
+    ``--json`` test would otherwise switch later tests on the same xdist
+    worker to JSON output.
+    """
+    from infrastructure.process.runtime_flags import reset_runtime_flags
+
+    reset_runtime_flags()
+    try:
+        yield
+    finally:
+        reset_runtime_flags()
+
+
+@pytest.fixture(autouse=True)
 def _reset_setup_state_cache() -> None:
     """Drop the memoized setup block between tests.
 

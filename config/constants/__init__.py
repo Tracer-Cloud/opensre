@@ -959,6 +959,18 @@ if TYPE_CHECKING:
     from config.constants.mcp import (
         MCP_TERMINAL_ENV as MCP_TERMINAL_ENV,
     )
+    from config.constants.mcp import (
+        OPENSRE_MCP_CI_DAYS_DEFAULT as OPENSRE_MCP_CI_DAYS_DEFAULT,
+    )
+    from config.constants.mcp import (
+        OPENSRE_MCP_CI_DAYS_MAX as OPENSRE_MCP_CI_DAYS_MAX,
+    )
+    from config.constants.mcp import (
+        OPENSRE_MCP_CI_FIX_TOOL as OPENSRE_MCP_CI_FIX_TOOL,
+    )
+    from config.constants.mcp import (
+        OPENSRE_MCP_SERVER_NAME as OPENSRE_MCP_SERVER_NAME,
+    )
     from config.constants.memory import (
         MEMORY_TOOL_NAMES as MEMORY_TOOL_NAMES,
     )
