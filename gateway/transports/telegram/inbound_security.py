@@ -58,7 +58,11 @@ def enforce_inbound_telegram_message_security(
 
     if text.strip().lower().startswith("/pair "):
         code = text.strip().split(maxsplit=1)[1] if " " in text.strip() else ""
-        ok, msg = complete_pairing(policy=policy, user_id=user_id, code=code)
+        # A pairing code must not open a chat the allow-list keeps out.
+        if policy.allowed_chat_ids and chat_id not in policy.allowed_chat_ids:
+            ok, msg = False, "Pairing is not available in this chat."
+        else:
+            ok, msg = complete_pairing(policy=policy, user_id=user_id, code=code)
         audit_log_inbound_message(
             platform=MessagingPlatform.TELEGRAM.value,
             user_id=user_id,

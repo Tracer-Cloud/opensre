@@ -29,6 +29,12 @@ _BINARY_PROBE_BYTES = 8192
 _SECRET_NAME_GLOBS = (
     ".env",
     ".env.*",
+    "*.env",
+    ".envrc",
+    ".pgpass",
+    ".vault-token",
+    ".s3cfg",
+    "credentials*.json",
     "*.pem",
     "*.key",
     "*.p12",

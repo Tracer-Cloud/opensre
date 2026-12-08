@@ -140,3 +140,21 @@ def test_connected_chat_respects_allowed_chat_ids() -> None:
             user_id="123456789", chat_id="123456789", text="hello", env_allowed_user_ids=[]
         )
     assert decision.allowed is False
+
+
+@pytest.mark.usefixtures("mock_integration_store")
+def test_pairing_code_cannot_open_a_chat_outside_the_allow_list() -> None:
+    policy = MessagingIdentityPolicy(
+        inbound_enabled=True,
+        pairing_secret_hash="abc",
+        allowed_chat_ids=["-100"],
+    )
+    with (
+        patch(f"{_SECURITY}.load_identity_policy", return_value=(None, policy)),
+        patch(f"{_SECURITY}.complete_pairing") as pair,
+    ):
+        decision = enforce_inbound_telegram_message_security(
+            user_id="42", chat_id="42", text="/pair CODE", env_allowed_user_ids=[]
+        )
+    pair.assert_not_called()
+    assert decision.allowed is False

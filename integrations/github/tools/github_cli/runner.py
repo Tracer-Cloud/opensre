@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from integrations.github.client import resolve_github_token
+from integrations.github.tools.github_cli.api_policy import denied_gh_api_call
 
 DEFAULT_TIMEOUT_SECONDS = 60
 MAX_TIMEOUT_SECONDS = 120
@@ -55,7 +56,13 @@ _DENIED_SUBCOMMANDS: dict[str, frozenset[str]] = {
     "gist": frozenset({"create", "edit", "clone"}),
     "repo": frozenset({"clone"}),
     "release": frozenset({"download", "upload"}),
+    # Actions variables are read by workflows, so setting one changes what CI runs.
+    "variable": frozenset({"set", "delete"}),
 }
+# Three-word commands that grant access or remove a repository.
+_DENIED_SUBSUBCOMMANDS = frozenset(
+    {("repo", "deploy-key", "add"), ("repo", "deploy-key", "delete")}
+)
 
 # Flags whose value is a path on this machine that gh reads and sends to
 # GitHub, or a directory gh fills from a repository. The arguments are written
@@ -146,6 +153,15 @@ def denied_gh_command(args: list[str] | tuple[str, ...]) -> str | None:
     sub = positionals[1].lower() if len(positionals) > 1 else ""
     if sub in _DENIED_SUBCOMMANDS.get(command, frozenset()):
         return f"{command} {sub}"
+    third = positionals[2].lower() if len(positionals) > 2 else ""
+    if (command, sub, third) in _DENIED_SUBSUBCOMMANDS:
+        return f"{command} {sub} {third}"
+    if (command, sub) == ("repo", "delete"):
+        return "repo delete"
+    if command == "api":
+        blocked = denied_gh_api_call([str(arg) for arg in args])
+        if blocked:
+            return blocked
     if (command, sub) == ("release", "create") and any(
         # An asset is ``path`` or ``path#label``. A flag's value also lands in
         # the positionals here, so only words that name a real file count.

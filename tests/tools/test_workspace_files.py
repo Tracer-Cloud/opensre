@@ -114,6 +114,10 @@ def test_a_tracked_directory_replaced_by_a_link_is_not_followed(tmp_path: Path) 
         ".env.production",
         "deploy/server.pem",
         "id_ed25519",
+        "config/prod.env",
+        ".envrc",
+        ".pgpass",
+        "gcp/credentials.json",
         ".git/config",
         ".ssh/known",
         # A disk that ignores case opens these as the names above.
