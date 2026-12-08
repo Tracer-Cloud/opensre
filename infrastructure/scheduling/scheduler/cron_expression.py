@@ -143,7 +143,7 @@ def _fires_more_than_hourly(cron: str, timezone: str | None) -> bool:
         fire = trigger.get_next_fire_time(previous, cursor)
         if fire is None:
             return False
-        if previous is not None and (fire - previous).total_seconds() < _MIN_FIRE_GAP_SECONDS:
+        if previous is not None and fire.timestamp() - previous.timestamp() < _MIN_FIRE_GAP_SECONDS:
             return True
         previous = fire
         cursor = fire

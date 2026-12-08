@@ -24,7 +24,7 @@ Want credentials only from the environment, never on disk? Set
 | Variable | Default | Description |
 | --- | --- | --- |
 | `LLM_PROVIDER` | `anthropic` | Which LLM backend to use — see [LLM providers](/platform/llm-providers) |
-| `LLM_MAX_TOKENS` | `4096` | Max tokens for LLM responses |
+| `LLM_MAX_TOKENS` | `25000` | Max tokens for LLM responses; provider capabilities may impose a lower limit |
 | `OPENSRE_LLM_TRANSPORT` | `sdk` | `sdk` (native SDKs) or `litellm` |
 | `OPENSRE_LLM_NATIVE_STRUCTURED_OUTPUT` |  | Opt-in provider-native structured outputs (`1`/`true`) |
 
@@ -393,7 +393,7 @@ Want credentials only from the environment, never on disk? Set `OPENSRE_DISABLE_
 | --- | --- | --- |
 | `OPENSRE_HISTORY_TOKEN_BUDGET` | `48000` | Estimated tokens of conversation history before it is compacted |
 | `OPENSRE_TOOL_OUTPUT_TOKEN_LIMIT` | `10000` | Approximate tokens per tool observation; output keeps its beginning and end, using four UTF-8 bytes per token |
-| `OPENSRE_HISTORY_TOOL_RESULT_CHARS` |  | Optional additional character cap for recorded tool results; unset keeps the tool observation budget with 20% extra space |
+| `OPENSRE_HISTORY_TOOL_RESULT_CHARS` |  | Optional additional character cap for recorded tool results; unset keeps the tool observation budget with 20% extra space (48000 bytes at defaults) |
 | `OPENSRE_LLM_COMPACTION` | `1` | Set to `0` to compact history without a model-written summary |
 | `OPENSRE_STRUCTURED_HISTORY` | `1` | Set to `0` to send earlier turns as one text block instead of replaying them |
 
@@ -455,6 +455,17 @@ Mirror conversation history and memory to a user-owned object store. Details: [R
 | `OPENSRE_SCHEDULER_MAX_CONCURRENT_RUNS` | `2` | Maximum scheduled callbacks executing at once; agent turns also need a process-wide turn permit |
 | `OPENSRE_GATEWAY_HOST_SCHEDULER` | `1` | Run the scheduler inside the gateway; set `0` when a dedicated `MODE=scheduler` service owns it |
 | `OPENSRE_SESSION_FILE_LOCK` | `0` | Serialize session-file writes with an OS lock; a shared mount is still required across processes |
+| `OPENSRE_ALERT_LISTENER_TOKEN` |  | Bearer token for `/alerts` and other mutating listener endpoints. When set, every caller must send it, including loopback callers |
+| `OPENSRE_GATEWAY_LISTENER_TOKEN` |  | Per-tenant bearer token accepted alongside `OPENSRE_ALERT_LISTENER_TOKEN`, with the same rules |
+
+## Live skills
+
+See [Live skills](/platform/live-skills) for how the catalog is chosen, update timing, and fallback behavior.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `OPENSRE_SKILLS_AUTO_UPDATE` | On for release binaries, off for source checkouts | `1`, `true`, `yes`, or `on` enables background pulls and activation of published releases; `0`, `false`, `no`, or `off` disables both. Unset uses the default for the build |
+| `OPENSRE_SKILLS_DIR` |  | Local skills directory that is used exclusively when set and present. Published releases are ignored while it is active |
 
 ## Integration credentials
 

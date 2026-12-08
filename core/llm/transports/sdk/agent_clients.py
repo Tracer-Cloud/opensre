@@ -1403,13 +1403,25 @@ def _cli_tool_call_input(call: dict[str, Any]) -> dict[str, Any]:
 def _try_parse_tool_call_json(text: str) -> dict[str, Any] | None:
     """Return parsed JSON dict if *text* contains a tool_calls JSON object.
 
+    Every fenced block is tried in order, then the whole reply, so an earlier
+    non-tool-call fence (a shell command or plan) cannot hide a later one.
+    """
+    cleaned = text.strip()
+    for body in re.findall(r"```(?:json)?\s*([\s\S]*?)\s*```", cleaned):
+        parsed = _first_tool_call_object(body)
+        if parsed is not None:
+            return parsed
+    return _first_tool_call_object(cleaned)
+
+
+def _first_tool_call_object(candidate: str) -> dict[str, Any] | None:
+    """Return the first tool_calls dict in *candidate*, or ``None``.
+
     Uses :meth:`json.JSONDecoder.raw_decode` so a single JSON value is parsed
     without a greedy ``{...}`` span swallowing trailing brace-containing prose and
     breaking :func:`json.loads`.
     """
-    cleaned = text.strip()
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", cleaned)
-    candidate = (fence.group(1).strip() if fence else cleaned).strip()
+    candidate = candidate.strip()
     if not candidate:
         return None
 

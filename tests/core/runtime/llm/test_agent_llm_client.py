@@ -1530,6 +1530,28 @@ def test_try_parse_tool_call_json_recovers_when_unfenced_preamble_precedes_json(
     assert parsed["tool_calls"][0]["name"] == "t1"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        (
+            "I will list the pods.\n\n```bash\nkubectl get pods -n prod\n```\n\n"
+            '```json\n{"tool_calls": [{"id": "c1", "name": "kubernetes_list_pods", '
+            '"input": {"namespace": "prod"}}]}\n```'
+        ),
+        (
+            "Plan:\n```\nstep 1: list pods\n```\n"
+            '{"tool_calls": [{"id": "c1", "name": "kubernetes_list_pods", '
+            '"input": {"namespace": "prod"}}]}'
+        ),
+    ],
+)
+def test_try_parse_tool_call_json_finds_a_call_after_another_fenced_block(text: str) -> None:
+    """A non-tool-call fence before the JSON must not drop the tool call."""
+    parsed = _try_parse_tool_call_json(text)
+    assert parsed is not None
+    assert parsed["tool_calls"][0]["name"] == "kubernetes_list_pods"
+
+
 def test_cli_backed_agent_client_accepts_plain_text_as_final_answer() -> None:
     from core.llm.transports.sdk.agent_clients import CLIBackedAgentClient
 
