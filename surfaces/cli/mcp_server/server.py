@@ -4,7 +4,7 @@ Every tool runs one headless OpenSRE agent turn (see :mod:`.turns`) and returns
 the agent's answer as text. The read tools carry ``readOnlyHint`` and run with
 no approval authority, whatever the server was started with, so a gated step
 ends the call with an error that names it. ``ask`` gets the server's authority;
-``fix_failing_ci`` exists only with ``--allow-ci-fixes``.
+``fix_failing_ci`` and ``continue_ci_fix`` exist only with ``--allow-ci-fixes``.
 """
 
 from __future__ import annotations
@@ -41,8 +41,12 @@ _INSTRUCTIONS = (
     "workflow run or pull request failed, to measure a repository's CI reliability, "
     "to find every failing pull request, or (when enabled) to push a fix. Each call "
     "runs a full investigation and can take minutes. Results end with an OpenSRE "
-    "session id; pass it to `ask` as session_id to follow up or answer a question."
+    "session id; pass it as session_id to the follow-up tool the result names, to "
+    "follow up or answer a question."
 )
+
+_ASK = "ask"
+_CONTINUE_CI_FIX = "continue_ci_fix"
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 _MAY_ACT = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
@@ -90,26 +94,31 @@ def _progress_observer(ctx: Context) -> ToolEventObserver:
 
 
 def render_outcome(
-    outcome: AskOutcome, *, authority: McpServerAuthority, read_only: bool = False
+    outcome: AskOutcome,
+    *,
+    authority: McpServerAuthority,
+    read_only: bool = False,
+    follow_up_tool: str = _ASK,
 ) -> str:
     """Return the tool result text, or raise ``ToolError`` for a failed turn.
 
-    Raw exception text never reaches the client: it stays in the server log
-    and exception capture, and the client gets a generic message.
+    ``follow_up_tool`` is the tool that continues this session with the same
+    approvals. Text built from an exception never reaches the client: it stays
+    in the server log, and the client gets the exception type name only.
     """
     if outcome.status is AskStatus.SUCCESS:
         text = outcome.response
         if outcome.session_id:
             text += (
                 f"\n\n---\nOpenSRE session: {outcome.session_id} "
-                "(pass as session_id to `ask` to follow up)"
+                f"(pass as session_id to `{follow_up_tool}` to follow up)"
             )
         return text
     if outcome.status is AskStatus.NEEDS_INPUT:
         return (
             f"OpenSRE needs an answer before it can continue:\n\n{outcome.response}\n\n---\n"
-            f"Reply by calling `ask` with session_id={outcome.session_id} and the answer "
-            "as prompt (an option number, or your own text)."
+            f"Reply by calling `{follow_up_tool}` with session_id={outcome.session_id} and "
+            "the answer as prompt (an option number, or your own text)."
         )
     if outcome.status is AskStatus.APPROVAL_DENIED:
         tools = ", ".join(outcome.denied_tools)
@@ -129,10 +138,15 @@ def render_outcome(
         raise ToolError(hint)
     if outcome.status is AskStatus.CANCELLED:
         raise ToolError(outcome.response or "The OpenSRE run was cancelled.")
-    if outcome.error and outcome.error.internal:
-        logger.error("[mcp-server] OpenSRE run failed: %s", outcome.error.message)
+    if outcome.error and outcome.error.exception_type:
+        logger.error(
+            "[mcp-server] OpenSRE run failed (%s): %s%s",
+            outcome.error.exception_type,
+            outcome.error.message,
+            f" Suggestion: {outcome.error.suggestion}" if outcome.error.suggestion else "",
+        )
         raise ToolError(
-            "OpenSRE hit an unexpected error and did not complete the request. "
+            f"OpenSRE did not complete the request ({outcome.error.exception_type}). "
             "Details are in the OpenSRE MCP server's log (its stderr)."
         )
     message = outcome.error.message if outcome.error else "The OpenSRE run did not complete."
@@ -149,6 +163,7 @@ async def _run_turn(
     session_id: str | None = None,
     extra_allowed_tools: tuple[str, ...] = (),
     read_only: bool = False,
+    follow_up_tool: str = _ASK,
 ) -> str:
     cancel_event = HostCancelEvent()
     run = partial(
@@ -167,7 +182,12 @@ async def _run_turn(
     except anyio.get_cancelled_exc_class():
         cancel_event.set()
         raise
-    return render_outcome(outcome, authority=runner.authority, read_only=read_only)
+    return render_outcome(
+        outcome,
+        authority=runner.authority,
+        read_only=read_only,
+        follow_up_tool=follow_up_tool,
+    )
 
 
 def build_server(authority: McpServerAuthority) -> MCPServer:
@@ -281,18 +301,51 @@ def build_server(authority: McpServerAuthority) -> MCPServer:
 
             For a pull request, pushes to its branch; for a branch, pushes a new
             repair branch. Never force-pushes. Waits for the new checks and
-            reports the commit and results.
+            reports the commit and results. Continue the session, or answer
+            its question, with continue_ci_fix.
             """
             return await _run_turn(
                 runner,
                 ctx,
                 prompts.fix_failing_ci_prompt(target, instructions),
                 extra_allowed_tools=(OPENSRE_MCP_CI_FIX_TOOL,),
+                follow_up_tool=_CONTINUE_CI_FIX,
+            )
+
+        async def continue_ci_fix(
+            session_id: Annotated[
+                str,
+                Field(min_length=1, description="The session id a fix_failing_ci result gave."),
+            ],
+            prompt: Annotated[
+                str,
+                Field(min_length=1, description="The answer to OpenSRE's question, or guidance."),
+            ],
+            ctx: Context,
+        ) -> str:
+            """Continue a fix_failing_ci session: answer its question or guide the fix.
+
+            Runs with the same approval as fix_failing_ci, so the resumed
+            session can still push the fix.
+            """
+            return await _run_turn(
+                runner,
+                ctx,
+                prompt,
+                session_id=session_id,
+                extra_allowed_tools=(OPENSRE_MCP_CI_FIX_TOOL,),
+                follow_up_tool=_CONTINUE_CI_FIX,
             )
 
         server.add_tool(
             fix_failing_ci,
             title="Fix failing CI",
+            annotations=_MAY_ACT,
+            structured_output=False,
+        )
+        server.add_tool(
+            continue_ci_fix,
+            title="Continue a CI fix",
             annotations=_MAY_ACT,
             structured_output=False,
         )

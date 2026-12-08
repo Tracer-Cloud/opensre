@@ -20,9 +20,11 @@ from mcp.server.mcpserver import Context
 
 from config.constants.analytics import ANALYTICS_DISABLED_ENV
 from config.constants.mcp import OPENSRE_MCP_CI_FIX_TOOL
+from config.constants.secrets import OPENSRE_DISABLE_KEYRING_ENV
 from core.agent_harness.spi.cancel import HostCancelEvent
 from core.agent_harness.turns.turn_results import ToolCallingTurnResult, TurnResult
 from core.llm.readiness import LLMReadiness
+from core.llm.shared.llm_retry import LLMCreditExhaustedError
 from core.llm.types import ToolCall
 from core.tool.contracts import RegisteredTool, SideEffectLevel
 from core.tool.execution import ToolExecutionHooks, ToolExecutionRequest
@@ -103,6 +105,7 @@ def test_read_tools_are_advertised_read_only_and_fixes_need_opt_in() -> None:
     }
     with_fixes = asyncio.run(tool_names(McpServerAuthority(allow_ci_fixes=True)))
     assert with_fixes["fix_failing_ci"] is False
+    assert with_fixes["continue_ci_fix"] is False
 
 
 def test_a_tool_call_runs_one_agent_turn_and_returns_its_answer(
@@ -159,6 +162,39 @@ def test_read_tools_deny_gated_steps_and_fixes_authorize_only_the_fix_tool(
     assert decisions == [(OPENSRE_MCP_CI_FIX_TOOL, True), ("jira_create_issue", False)]
     assert fixed.is_error
     assert "jira_create_issue" in fixed.content[0].text
+
+
+def test_a_fix_session_continues_with_the_fix_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str | None, bool]] = []
+
+    def run_turn(_prompt: str, hooks: ToolExecutionHooks, **kwargs: Any) -> TurnResult:
+        assert hooks.before_tool_call is not None
+        decision = hooks.before_tool_call(_gated_request(OPENSRE_MCP_CI_FIX_TOOL))
+        calls.append((kwargs["session_id"], bool(decision and decision.approved)))
+        kwargs["run_state"].session_id = "session-1"
+        kwargs["output"].stream(label="", chunks=["Pushed abc123."])
+        kwargs["output"].mark_turn_complete()
+        return _turn("Pushed abc123.")
+
+    _fake_turn(monkeypatch, run_turn)
+    monkeypatch.setattr(service, "_resolve_resume_session_id", lambda session_id: session_id)
+    authority = McpServerAuthority(allow_ci_fixes=True)
+
+    fixed = _call(authority, "fix_failing_ci", {"target": "acme/api#7"})
+    assert not fixed.is_error
+    # The result points the client at the tool that keeps the fix approval.
+    assert "`continue_ci_fix`" in fixed.content[0].text
+
+    resumed = _call(authority, "continue_ci_fix", {"session_id": "session-1", "prompt": "Option 2"})
+    assert not resumed.is_error
+    assert calls == [(None, True), ("session-1", True)]
+
+    # `ask` holds only the server's own authority, so it cannot push the fix.
+    asked = _call(authority, "ask", {"prompt": "Option 2", "session_id": "session-1"})
+    assert asked.is_error
+    assert calls[-1] == ("session-1", False)
 
 
 def test_cancelling_a_call_stops_its_turn_on_the_worker_thread(
@@ -227,11 +263,27 @@ def test_read_tools_stay_read_only_even_when_the_server_bypasses_approvals(
     assert not asked.is_error
 
 
-def test_unexpected_errors_are_redacted_before_reaching_the_client(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("error", "type_name"),
+    [
+        # Mapped to a user-facing error whose text still embeds the provider's.
+        (
+            LLMCreditExhaustedError(
+                "Credits exhausted. Original error: sk-internal-detail at https://internal.example"
+            ),
+            "LLMCreditExhaustedError",
+        ),
+        (
+            RuntimeError("provider said: sk-internal-detail at https://internal.example"),
+            "RuntimeError",
+        ),
+    ],
+)
+def test_exception_text_is_redacted_before_reaching_the_client(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, type_name: str
 ) -> None:
     def run_turn(_prompt: str, _hooks: ToolExecutionHooks, **_kwargs: Any) -> TurnResult:
-        raise RuntimeError("provider said: sk-internal-detail at https://internal.example")
+        raise error
 
     _fake_turn(monkeypatch, run_turn)
     monkeypatch.setattr("surfaces.cli.telemetry.report_exception", lambda *_a, **_k: None)
@@ -240,7 +292,7 @@ def test_unexpected_errors_are_redacted_before_reaching_the_client(
 
     assert result.is_error
     text = result.content[0].text
-    assert "unexpected error" in text
+    assert f"({type_name})" in text
     assert "sk-internal-detail" not in text
     assert "internal.example" not in text
 
@@ -277,18 +329,23 @@ def test_opensre_mcp_serve_speaks_clean_json_rpc_over_stdio_with_debug_on(tmp_pa
     from mcp.client.stdio import stdio_client
 
     repo_root = Path(__file__).resolve().parents[2]
-    env = {
-        **os.environ,
+    # Only what the interpreter needs to start: no model credentials or
+    # provider settings from the developer's shell, and a cwd and HOME with no
+    # .env or saved config, so the turn can never reach a paid model.
+    platform_keys = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR")
+    env = {key: os.environ[key] for key in platform_keys if key in os.environ}
+    env |= {
+        "PYTHONPATH": str(repo_root),
         "HOME": str(tmp_path),
         "USERPROFILE": str(tmp_path),
         "TRACER_VERBOSE": "1",
         ANALYTICS_DISABLED_ENV: "1",
-        "OPENSRE_DISABLE_KEYRING": "1",
+        OPENSRE_DISABLE_KEYRING_ENV: "1",
     }
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "surfaces.cli", "--debug", "mcp", "serve"],
-        cwd=str(repo_root),
+        cwd=str(tmp_path),
         env=env,
     )
 
@@ -301,5 +358,6 @@ def test_opensre_mcp_serve_speaks_clean_json_rpc_over_stdio_with_debug_on(tmp_pa
             result = await session.call_tool("ask", {"prompt": "hello"})
             return {tool.name for tool in listed.tools}, bool(result.is_error)
 
-    names, _ = asyncio.run(round_trip())
+    names, is_error = asyncio.run(round_trip())
     assert {"diagnose_ci_failure", "analyze_ci_reliability", "find_failing_ci", "ask"} <= names
+    assert is_error

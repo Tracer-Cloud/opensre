@@ -78,9 +78,10 @@ class AskError:
 
     message: str
     suggestion: str | None = None
-    #: The message is a raw, unmapped exception text: fine for the local
-    #: terminal, but hosts that answer remote clients must not forward it.
-    internal: bool = False
+    #: Set when the message and suggestion were built from an exception, so
+    #: they may carry provider or internal detail: fine for the local
+    #: terminal, but hosts that answer remote clients forward only this name.
+    exception_type: str | None = None
 
     def as_dict(self) -> dict[str, str | None]:
         return {"message": self.message, "suggestion": self.suggestion}
@@ -604,6 +605,7 @@ def run_ask(
                 error=AskError(
                     message=mapped.message,
                     suggestion=mapped.suggestion,
+                    exception_type=type(exc).__name__,
                 ),
                 exit_code=AskExitCode.ERROR,
             )
@@ -615,7 +617,10 @@ def run_ask(
         return AskOutcome(
             status=AskStatus.ERROR,
             response="",
-            error=AskError(message=str(exc) or type(exc).__name__, internal=True),
+            error=AskError(
+                message=str(exc) or type(exc).__name__,
+                exception_type=type(exc).__name__,
+            ),
             exit_code=AskExitCode.ERROR,
         )
 

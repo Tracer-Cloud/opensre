@@ -54,8 +54,9 @@ which PRs in acme have failing CI right now?
 | `find_failing_ci` | Every pull request and branch whose CI is failing, with the failing checks | `owner` (optional: an owner or `owner/repo`; default: everything your GitHub connection can see) | No |
 | `ask` | Any CI/CD or incident question, or a reply to a question OpenSRE asked | `prompt` (required), `session_id` (optional) | Only what the server's flags allow, see below |
 | `fix_failing_ci` | Fixes failing checks and pushes the fix: to the pull request's branch, or to a new repair branch for a branch target. Never force-pushes | `target` (required), `instructions` (optional) | Yes. Only offered with `--allow-ci-fixes` |
+| `continue_ci_fix` | Continues a `fix_failing_ci` session: answers its question or adds guidance, keeping the fix approval | `session_id` (required), `prompt` (required) | Yes. Only offered with `--allow-ci-fixes` |
 
-Each result ends with an OpenSRE session id. To follow up, or to answer a question OpenSRE asked instead of finishing, call `ask` with that `session_id`.
+Each result ends with an OpenSRE session id and names the tool to continue it with. To follow up, or to answer a question OpenSRE asked instead of finishing, call that tool with the `session_id`: `continue_ci_fix` for a fix session, so it can still push the fix, and `ask` for everything else. `ask` runs with only the server's own approvals, so a fix session continued through `ask` stops before pushing.
 
 ## Approvals
 
@@ -64,9 +65,9 @@ The server runs without anyone at an OpenSRE prompt, so it follows the same fail
 | Flag | Effect |
 | --- | --- |
 | *(none)* | Read-only. Every tool works; `ask` stops at any gated step and `fix_failing_ci` is not offered |
-| `--allow-ci-fixes` | Offers `fix_failing_ci`. Each call to it may run the CI fix tool (`fix_github_pr_ci`) and nothing else that is gated |
-| `--allowed-tool TOOL` | Allows `TOOL` in `ask` and `fix_failing_ci` calls. Repeat for more tools |
-| `--dangerously-bypass-approvals` | Allows every gated tool in `ask` and `fix_failing_ci` calls. Use only in a sandbox |
+| `--allow-ci-fixes` | Offers `fix_failing_ci` and `continue_ci_fix`. Each call to them may run the CI fix tool (`fix_github_pr_ci`) and nothing else that is gated |
+| `--allowed-tool TOOL` | Allows `TOOL` in `ask`, `fix_failing_ci`, and `continue_ci_fix` calls. Repeat for more tools |
+| `--dangerously-bypass-approvals` | Allows every gated tool in `ask`, `fix_failing_ci`, and `continue_ci_fix` calls. Use only in a sandbox |
 
 `diagnose_ci_failure`, `analyze_ci_reliability` and `find_failing_ci` never get these approvals: they stay read-only whatever flags the server has, so a client can safely auto-approve them.
 
@@ -76,7 +77,7 @@ For example, to let your agent push CI fixes:
 claude mcp add opensre -- opensre mcp serve --allow-ci-fixes
 ```
 
-Your MCP client still asks you before it calls a tool, according to its own settings. `fix_failing_ci` is marked as not read-only, so clients that auto-approve read-only tools still ask for it.
+Your MCP client still asks you before it calls a tool, according to its own settings. `fix_failing_ci` and `continue_ci_fix` are marked as not read-only, so clients that auto-approve read-only tools still ask for it.
 
 ## Things to know
 
@@ -94,5 +95,5 @@ Your MCP client still asks you before it calls a tool, according to its own sett
 | `No API key is set` or a sign-in error | Run `opensre account login`, or `opensre login` for your own model provider. |
 | `The OpenSRE MCP server is not authorized to run: …` | The task needed a gated tool. Restart the server with the flag the message names, or use `fix_failing_ci` with `--allow-ci-fixes` for CI fixes. |
 | `This tool is read-only, so OpenSRE stopped before running: …` | A read tool's task needed a gated step. Use `fix_failing_ci` for CI fixes, or `ask` on a server started with the flag the message names. |
-| `OpenSRE hit an unexpected error` | The details are on the server's stderr, which your MCP client usually keeps in its MCP log. |
-| `fix_failing_ci` is missing | Start the server with `--allow-ci-fixes`, then reconnect the client. |
+| `OpenSRE did not complete the request (ErrorType)` | The client gets only the error type, so no provider or account details leave your machine. The full message and its suggested fix are on the server's stderr, which your MCP client usually keeps in its MCP log. |
+| `fix_failing_ci` or `continue_ci_fix` is missing | Start the server with `--allow-ci-fixes`, then reconnect the client. |
