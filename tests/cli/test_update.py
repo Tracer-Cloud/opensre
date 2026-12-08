@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import signal
+import sys
 
 import pytest
 from click.testing import CliRunner
@@ -290,6 +291,32 @@ def test_is_update_available_same_day_main_rebuild() -> None:
 def test_is_update_available_same_day_main_rebuild_up_to_date() -> None:
     version = "0.1.2026.6.29+main.0c306ad"
     assert not is_update_available(version, version)
+
+
+@pytest.mark.parametrize(
+    ("latest", "available"),
+    [
+        ("0.1.2026.9.30+main.fa12345", False),
+        ("0.1.2026.10.01+main.0c306ad", True),
+        ("0.1.2026.11.1+main.0c306ad", True),
+        ("0.1.2026.11.1+main.be706ff", False),
+    ],
+)
+def test_update_check_between_dated_main_builds(
+    latest: str,
+    available: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    current = "0.1.2026.10.1+main.be706ff"
+    monkeypatch.setitem(sys.modules, "packaging.version", None)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.get_opensre_version", lambda: current)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.fetch_latest_version", lambda: latest)
+
+    rc = run_update(check_only=True, as_json=True)
+
+    assert json.loads(capsys.readouterr().out)["update_available"] is available
+    assert rc == (UPDATE_AVAILABLE if available else SUCCESS)
 
 
 def test_is_update_available_feature_branch_is_behind_a_dated_main_build() -> None:

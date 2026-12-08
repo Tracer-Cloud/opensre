@@ -65,9 +65,13 @@ def is_update_available(current: str, latest: str) -> bool:
     current_main_sha = extract_main_build_sha(current)
     latest_main_sha = extract_main_build_sha(latest)
     if current_main_sha is not None and latest_main_sha is not None:
-        # Same-day main rebuilds share a calendar prefix; compare commit SHAs
-        # instead of PEP 440 local segments (hex SHAs are not ordered chronologically).
-        return current_main_sha != latest_main_sha
+        if current_main_sha == latest_main_sha:
+            return False
+        current_release = current.partition("+")[0].strip().split(".")
+        latest_release = latest.partition("+")[0].strip().split(".")
+        if all(part.isdecimal() for part in (*current_release, *latest_release)):
+            # Different SHAs on the same date identify a rebuild regardless of SHA order.
+            return tuple(map(int, latest_release)) >= tuple(map(int, current_release))
 
     try:
         from packaging.version import InvalidVersion, Version
