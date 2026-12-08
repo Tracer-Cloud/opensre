@@ -23,12 +23,15 @@ class KubernetesGetPodLogsTool(BaseTool):
     concurrency_safe = True
     description = (
         "Fetch recent log lines from one Kubernetes pod (optionally one container). "
-        "Require the exact pod_name from kubernetes_list_pods; do not guess names."
+        "Require the exact pod_name from kubernetes_list_pods; do not guess names. "
+        "For a pod with restarts (e.g. CrashLoopBackOff), set previous=true to read the "
+        "crashed container's logs; the current container only shows the fresh start."
     )
     use_cases = [
         "Reading application error logs from a crashing or misbehaving pod",
         "Diagnosing startup failures and misconfigurations via container logs",
         "Collecting evidence of OOM kills, panics, or stack traces",
+        "Reading why a restarted container crashed, via previous=true",
     ]
     anti_examples = [
         "Do not call before kubernetes_list_pods when the pod name is unknown.",
@@ -56,12 +59,21 @@ class KubernetesGetPodLogsTool(BaseTool):
                 "default": 100,
                 "description": "Number of log lines to return from the end of the log",
             },
+            "previous": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "Read the previous (last terminated) container instead of the running one; "
+                    "use when the pod has restarted"
+                ),
+            },
         },
         "required": ["pod_name"],
     }
     outputs = {
         "lines": "Log lines from the container",
         "total": "Number of log lines returned",
+        "previous": "Whether the lines come from the previous terminated container",
     }
 
     def is_available(self, sources: dict[str, Any]) -> bool:
@@ -78,6 +90,7 @@ class KubernetesGetPodLogsTool(BaseTool):
             "pod_name": k8s.get("pod_name", ""),
             "container": k8s.get("container", ""),
             "tail_lines": 100,
+            "previous": False,
         }
 
     def run(
@@ -89,6 +102,7 @@ class KubernetesGetPodLogsTool(BaseTool):
         namespace: str = "default",
         container: str = "",
         tail_lines: int = 100,
+        previous: bool = False,
         allowed_namespaces: tuple[str, ...] = ("default",),
         **_kwargs: Any,
     ) -> dict[str, Any]:
@@ -118,7 +132,11 @@ class KubernetesGetPodLogsTool(BaseTool):
             return _shared.missing_client_error({"lines": [], "total": 0})
         with client:
             result = client.get_pod_logs(
-                namespace=namespace, pod_name=pod_name, container=container, tail_lines=tail_lines
+                namespace=namespace,
+                pod_name=pod_name,
+                container=container,
+                tail_lines=tail_lines,
+                previous=previous,
             )
             if not result.get("success"):
                 return tool_unavailable(
@@ -130,6 +148,7 @@ class KubernetesGetPodLogsTool(BaseTool):
                 "pod_name": pod_name,
                 "namespace": namespace,
                 "container": result.get("container"),
+                "previous": previous,
                 "lines": result["lines"],
                 "total": result["total"],
             }

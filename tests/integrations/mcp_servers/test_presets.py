@@ -165,7 +165,26 @@ def test_a_datadog_site_outside_the_known_sites_is_refused() -> None:
 def test_every_preset_mode_is_offered_by_setup() -> None:
     offered = {mode.value for mode in MCP_SERVERS_SETUP.modes}
 
-    assert {"grafana", "datadog", "pagerduty", "aws"} <= offered
+    assert {"grafana", "datadog", "pagerduty", "aws", "kubernetes"} <= offered
+
+
+def test_kubernetes_preset_passes_an_expanded_kubeconfig_path_and_no_write_flags(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The server reads KUBECONFIG itself and does not expand "~"; read-only is
+    # enforced by OpenSRE's own readOnlyHint filter, so no server flag is added.
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    config = McpServerConfig.from_mapping(
+        {"kubernetes_mcp_kubeconfig": "~/.kube/config", "read_only": "yes"}
+    )
+
+    assert (config.mode, config.command, config.args) == (
+        "stdio",
+        "uvx",
+        ("kubernetes-mcp-server@latest",),
+    )
+    assert config.env == {"KUBECONFIG": str(tmp_path / ".kube" / "config")}
 
 
 def test_answers_for_two_presets_are_refused_by_the_shared_verifier() -> None:

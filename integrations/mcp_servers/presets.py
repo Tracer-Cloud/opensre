@@ -12,11 +12,13 @@ Commands, environment variables and headers follow each vendor's own docs.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from config.constants.aws import AWS_REGION_ENV
+from config.constants.kubernetes import KUBECONFIG_PATH_ENV
 from config.constants.mcp import (
     MCP_AWS_PROFILE_ENV,
     MCP_DATADOG_API_KEY_HEADER,
@@ -50,6 +52,8 @@ class PresetField:
     choices: tuple[str, ...] = ()
     """Allowed values; anything else is refused at setup and when the config is built."""
     is_url: bool = False
+    is_path: bool = False
+    """A local file path; a leading ``~`` is expanded before it reaches the server."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,7 @@ class McpPreset:
 
 
 AWS_SERVER_FIELD = "aws_mcp_server"
+KUBERNETES_KUBECONFIG_FIELD = "kubernetes_mcp_kubeconfig"
 
 PRESETS: tuple[McpPreset, ...] = (
     McpPreset(
@@ -215,6 +220,23 @@ PRESETS: tuple[McpPreset, ...] = (
             ),
         },
     ),
+    McpPreset(
+        key="kubernetes",
+        label="Kubernetes (kubernetes-mcp-server, run with uvx)",
+        fields=(
+            PresetField(
+                name=KUBERNETES_KUBECONFIG_FIELD,
+                label="Kubeconfig file path",
+                prompt="Kubeconfig file path (e.g. ~/.kube/config)",
+                env=KUBECONFIG_PATH_ENV,
+                is_path=True,
+            ),
+        ),
+        # The server has no read-only CLI flag (that lives in its TOML config), but it
+        # annotates its tools with readOnlyHint, so OpenSRE's read-only answer filters
+        # out its write tools (pods_exec, resources_delete, ...).
+        servers={"": PresetServer(command="uvx", args=("kubernetes-mcp-server@latest",))},
+    ),
 )
 
 _TRUE = frozenset({"yes", "y", "true", "1"})
@@ -246,7 +268,13 @@ def _apply(preset: McpPreset, answers: Mapping[str, str], data: dict[str, Any]) 
         return data
     env = dict(data.get("env") or {})
     env.update(server.env)
-    env.update({f.env: answers[f.name] for f in preset.fields if f.env and answers[f.name]})
+    env.update(
+        {
+            f.env: os.path.expanduser(answers[f.name]) if f.is_path else answers[f.name]
+            for f in preset.fields
+            if f.env and answers[f.name]
+        }
+    )
     args = list(server.args)
     if _is_true(data.get("read_only")):
         args.extend(server.read_only_args)
@@ -281,6 +309,7 @@ def expand_presets(raw: Mapping[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "AWS_SERVER_FIELD",
+    "KUBERNETES_KUBECONFIG_FIELD",
     "PRESETS",
     "McpPreset",
     "PresetField",
