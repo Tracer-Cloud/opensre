@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Any
 from unittest.mock import MagicMock, patch
+
+import httpx
+import pytest
 
 from integrations.gitlab.tools.gitlab_mrs_tool import _map_list_gitlab_mrs, list_gitlab_mrs
 from tests.tools.conftest import BaseToolContract, mock_agent_state
@@ -106,30 +110,34 @@ def test_run_returns_unavailable_when_config_missing() -> None:
     assert result["mrs"] == []
 
 
-def test_run_happy_path_returns_mrs() -> None:
+@pytest.mark.parametrize(
+    ("filters", "expected_state"),
+    [({}, "merged"), ({"state": "opened"}, "opened")],
+)
+def test_run_queries_mrs_by_state(filters: dict[str, str], expected_state: str) -> None:
     fake_mrs = [
         {"iid": 1, "title": "fix: deploy bug"},
         {"iid": 2, "title": "feat: new endpoint"},
     ]
-    with (
-        patch(
-            "integrations.gitlab.tools.gitlab_mrs_tool._resolve_config",
-            return_value=MagicMock(),
-        ),
-        patch(
-            "integrations.gitlab.tools.gitlab_mrs_tool.get_gitlab_mrs", return_value=fake_mrs
-        ) as mock_fn,
-    ):
+    schema = list_gitlab_mrs.__opensre_registered_tool__.public_input_schema
+    assert expected_state in schema["properties"]["state"]["enum"]
+    assert "state" not in schema["required"]
+
+    response = httpx.Response(
+        HTTPStatus.OK, json=fake_mrs, request=httpx.Request("GET", "https://gitlab.example.com")
+    )
+    with patch("integrations.gitlab.client.httpx.request", return_value=response) as request:
         result = list_gitlab_mrs(
             project_id="42",
-            target_branch="main",
-            updated_after="2026-01-01T00:00:00Z",
-            per_page=10,
+            gitlab_url="https://gitlab.example.com",
+            gitlab_token="test-token",
+            **filters,
         )
+
+    assert dict(request.call_args.kwargs["params"])["state"] == expected_state
     assert result["available"] is True
     assert result["source"] == "gitlab"
     assert result["mrs"] == fake_mrs
-    mock_fn.assert_called_once()
 
 
 def test_run_error_path_returns_empty_mrs_when_integration_returns_empty() -> None:

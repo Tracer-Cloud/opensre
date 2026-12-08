@@ -73,6 +73,11 @@ def _list_gitlab_mrs_available(sources: dict[str, dict]) -> bool:
         "properties": {
             "project_id": {"type": "string"},
             "target_branch": {"type": "string", "default": "main"},
+            "state": {
+                "type": "string",
+                "enum": ["opened", "closed", "locked", "merged", "all"],
+                "default": "merged",
+            },
             "updated_after": {"type": "string"},
             "per_page": {"type": "integer", "default": 10},
         },
@@ -89,6 +94,8 @@ def list_gitlab_mrs(
     per_page: int = 10,
     gitlab_url: str | None = None,
     gitlab_token: str | None = None,
+    *,
+    state: str = "merged",
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """List recent merge requests for a GitLab project."""
@@ -105,6 +112,7 @@ def list_gitlab_mrs(
         config=config,
         project_id=project_id,
         target_branch=target_branch,
+        state=state,
         updated_after=updated_after,
         per_page=per_page,
     )
