@@ -22,11 +22,18 @@ from integrations.greptimedb.config import (
     clamp_limit,
     greptimedb_extract_params,
 )
+from integrations.greptimedb.instances import connection as default_connection
+from integrations.greptimedb.instances import instances_from_sources, resolve_connection
 from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
+from integrations.greptimedb.time_window import TimeWindow, resolve_time_window
 
 SOURCE = "greptimedb_metrics"
 EVIDENCE_LABEL = "GreptimeDB Metrics"
 DEFAULT_LIMIT = 100
+#: Evaluations a single range query may ask the backend for per series. A seven-day
+#: window at a one-second step would otherwise request ~605,000 evaluations and
+#: download them before the tool kept the last ``limit`` points.
+MAX_PROMQL_POINTS = 20_000
 _QUERY_TRUNCATE_LEN = 120
 _NOT_CONFIGURED = (
     "GreptimeDB is not configured. Run `opensre integrations setup greptimedb` "
@@ -38,6 +45,7 @@ def _metrics_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     gd = sources.get("greptimedb", {})
     return {
         **greptimedb_extract_params(sources),
+        "_instances": instances_from_sources(sources),
         "time_range_minutes": gd.get("time_range_minutes", 60),
         "step_seconds": DEFAULT_PROMQL_STEP_SECONDS,
         "limit": DEFAULT_LIMIT,
@@ -77,14 +85,22 @@ def _series_summary(series: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def effective_step_for(window: TimeWindow, step_seconds: int) -> int:
+    """The step actually requested: the caller's, coarsened to stay within :data:`MAX_PROMQL_POINTS`."""
+    minimum = max(1, -(-window.seconds // MAX_PROMQL_POINTS))  # ceil
+    return max(int(step_seconds), 1, minimum)
+
+
 def _normalize_metrics(
     result: dict[str, Any],
     *,
     query: str,
-    time_range_minutes: int,
+    window: TimeWindow,
     step_seconds: int,
+    effective_step_seconds: int,
     limit: int,
     max_results: int,
+    instance: str = "default",
 ) -> dict[str, Any]:
     if not result.get("success"):
         return masked_tool_unavailable(
@@ -103,9 +119,10 @@ def _normalize_metrics(
     output: dict[str, Any] = {
         "source": SOURCE,
         "available": True,
+        "instance": instance,
         "query": query,
-        "time_range_minutes": time_range_minutes,
-        "step_seconds": step_seconds,
+        "window": window.describe(),
+        "step_seconds": effective_step_seconds,
         "result_type": result.get("result_type", "matrix"),
         "series_count": len(series),
         "point_count": sum(len(item.get("values", [])) for item in series),
@@ -121,9 +138,20 @@ def _normalize_metrics(
         notes.append(f"series truncated to {max_results} of {len(all_series)}")
     if truncated_points:
         notes.append(f"points per series truncated to the most recent {point_limit}")
+    if effective_step_seconds != step_seconds:
+        notes.append(
+            f"step coarsened from {step_seconds}s to {effective_step_seconds}s to stay within "
+            f"{MAX_PROMQL_POINTS} points per series over the {window.minutes:.0f}-minute window"
+        )
     if notes:
         output["truncation_note"] = "; ".join(notes)
     return cast(dict[str, Any], mask_tool_output(output))
+
+
+def _instance_suffix(output: dict[str, Any]) -> str:
+    """Cite the named instance unless it is the default one."""
+    instance = str(output.get("instance") or "")
+    return f" on instance {instance}" if instance and instance != "default" else ""
 
 
 def _map_query_greptimedb_metrics(
@@ -140,7 +168,8 @@ def _map_query_greptimedb_metrics(
         evidence,
         source="query_greptimedb_metrics",
         label=EVIDENCE_LABEL,
-        summary=f"{count} series for {truncate(str(output.get('query', '')), _QUERY_TRUNCATE_LEN)}",
+        summary=f"{count} series for {truncate(str(output.get('query', '')), _QUERY_TRUNCATE_LEN)}"
+        + _instance_suffix(output),
     )
 
 
@@ -176,8 +205,28 @@ _METRICS_ANTI_EXAMPLES = (
                 "type": "string",
                 "description": "PromQL expression, e.g. rate(http_requests_total[5m])",
             },
-            "time_range_minutes": {"type": "integer", "default": 60},
-            "step_seconds": {"type": "integer", "default": DEFAULT_PROMQL_STEP_SECONDS},
+            "instance": {
+                "type": "string",
+                "description": "Named connection from GREPTIMEDB_INSTANCES (defaults to the first one); unknown names are refused",
+            },
+            "time_range_minutes": {
+                "type": "integer",
+                "default": 60,
+                "description": "Relative window ending now; ignored when `start` is given",
+            },
+            "start": {
+                "type": "string",
+                "description": "Absolute window start, ISO-8601 (2026-12-08T14:05:00Z) or epoch seconds",
+            },
+            "end": {
+                "type": "string",
+                "description": "Absolute window end (default: now); requires `start`",
+            },
+            "step_seconds": {
+                "type": "integer",
+                "default": DEFAULT_PROMQL_STEP_SECONDS,
+                "description": "Resolution; coarsened automatically if the window would exceed the point budget",
+            },
             "limit": {
                 "type": "integer",
                 "default": DEFAULT_LIMIT,
@@ -186,14 +235,17 @@ _METRICS_ANTI_EXAMPLES = (
         },
         "required": ["query"],
     },
-    injected_params=("endpoint", "database", "timeout_seconds", "max_results"),
+    injected_params=("_instances", "endpoint", "database", "timeout_seconds", "max_results"),
     is_available=greptimedb_available_or_backend,
     extract_params=_metrics_extract_params,
     evidence_mapper=_map_query_greptimedb_metrics,
 )
 def query_greptimedb_metrics(
     query: str = "",
+    instance: str = "",
     time_range_minutes: int = 60,
+    start: str = "",
+    end: str = "",
     step_seconds: int = DEFAULT_PROMQL_STEP_SECONDS,
     limit: int = DEFAULT_LIMIT,
     endpoint: str = "",
@@ -202,6 +254,7 @@ def query_greptimedb_metrics(
     password: str = "",
     timeout_seconds: float = DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
     max_results: int = DEFAULT_GREPTIMEDB_MAX_RESULTS,
+    _instances: Any = None,
     greptimedb_backend: Any = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
@@ -209,6 +262,24 @@ def query_greptimedb_metrics(
     expression = (query or "").strip()
     if not expression:
         return masked_tool_unavailable(SOURCE, "A PromQL `query` is required.", series=[])
+    connection, instance_name, problem = resolve_connection(
+        instance,
+        _instances or {},
+        default_connection(
+            endpoint=endpoint,
+            database=database,
+            username=username,
+            password=password,
+            timeout_seconds=timeout_seconds,
+            max_results=max_results,
+        ),
+    )
+    if problem is not None:
+        return masked_tool_unavailable(SOURCE, problem, series=[])
+    window = resolve_time_window(time_range_minutes, start, end)
+    if isinstance(window, str):
+        return masked_tool_unavailable(SOURCE, window, series=[])
+    effective_step = effective_step_for(window, step_seconds)
     if greptimedb_backend is not None:
         result = cast(
             "dict[str, Any]",
@@ -219,34 +290,35 @@ def query_greptimedb_metrics(
         return _normalize_metrics(
             result,
             query=expression,
-            time_range_minutes=time_range_minutes,
+            window=window,
             step_seconds=step_seconds,
+            effective_step_seconds=effective_step,
             limit=limit,
             max_results=max_results,
+            instance=instance_name,
         )
 
-    config = GreptimeDBConfig(
-        endpoint=endpoint,
-        database=database,
-        username=username,
-        password=password,
-        timeout_seconds=timeout_seconds,
-        max_results=max_results,
-    )
+    config = GreptimeDBConfig(**connection)
     conflict = config.auth_conflict()
     if not config.is_configured or conflict:
         return masked_tool_unavailable(SOURCE, conflict or _NOT_CONFIGURED, series=[])
     with GreptimeDBClient(config) as client:
         result = client.promql_range(
-            expression, minutes=time_range_minutes, step_seconds=step_seconds
+            expression,
+            minutes=time_range_minutes,
+            step_seconds=effective_step,
+            start=window.start,
+            end=window.end,
         )
     return _normalize_metrics(
         result,
         query=expression,
-        time_range_minutes=time_range_minutes,
+        window=window,
         step_seconds=step_seconds,
+        effective_step_seconds=effective_step,
         limit=clamp_limit(limit, config.max_results),
         max_results=config.max_results,
+        instance=instance_name,
     )
 
 

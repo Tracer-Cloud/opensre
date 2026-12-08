@@ -146,7 +146,14 @@ def safe_float(value: Any, default: float) -> float:
 
 
 def greptimedb_is_available(sources: dict[str, dict]) -> bool:
-    """Whether a classified, connection-verified GreptimeDB config is resolved."""
+    """Whether a classified GreptimeDB config is resolved for this turn.
+
+    Contract: tools are offered as soon as host, database, username and password
+    classify — from the store or the environment — without a network call per
+    turn. Reachability is proven explicitly by ``opensre integrations verify
+    greptimedb`` and implicitly by the first request, which reports a connection
+    failure as a structured error naming that command.
+    """
     gd = sources.get("greptimedb", {})
     return bool(gd.get("connection_verified") and gd.get("endpoint"))
 

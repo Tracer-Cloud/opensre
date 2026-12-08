@@ -21,6 +21,8 @@ from integrations.greptimedb.config import (
     clamp_limit,
     greptimedb_extract_params,
 )
+from integrations.greptimedb.instances import connection as default_connection
+from integrations.greptimedb.instances import instances_from_sources, resolve_connection
 from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
 from integrations.greptimedb.sql_builder import (
     describe_records_to_columns,
@@ -45,7 +47,11 @@ _NOT_CONFIGURED = (
 
 
 def _tables_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
-    return {**greptimedb_extract_params(sources), "limit": DEFAULT_LIMIT}
+    return {
+        **greptimedb_extract_params(sources),
+        "_instances": instances_from_sources(sources),
+        "limit": DEFAULT_LIMIT,
+    }
 
 
 def _map_list_greptimedb_tables(
@@ -66,6 +72,9 @@ def _map_list_greptimedb_tables(
     tables = output.get("tables") or []
     if tables:
         where = f" in {output['schema']}" if output.get("schema") else ""
+        instance = str(output.get("instance") or "")
+        if instance and instance != "default":
+            where += f" on instance {instance}"
         record_evidence_entry(
             evidence,
             source="list_greptimedb_tables",
@@ -109,6 +118,10 @@ _TABLES_ANTI_EXAMPLES = (
                 "type": "string",
                 "description": "Describe this table (columns + semantic types) instead of listing tables",
             },
+            "instance": {
+                "type": "string",
+                "description": "Named connection from GREPTIMEDB_INSTANCES (defaults to the first one); unknown names are refused",
+            },
             "include_system": {
                 "type": "boolean",
                 "default": False,
@@ -118,7 +131,7 @@ _TABLES_ANTI_EXAMPLES = (
         },
         "required": [],
     },
-    injected_params=("endpoint", "database", "timeout_seconds", "max_results"),
+    injected_params=("_instances", "endpoint", "database", "timeout_seconds", "max_results"),
     is_available=greptimedb_available_or_backend,
     extract_params=_tables_extract_params,
     evidence_mapper=_map_list_greptimedb_tables,
@@ -127,6 +140,7 @@ def list_greptimedb_tables(
     schema: str = "",
     table: str = "",
     include_system: bool = False,
+    instance: str = "",
     limit: int = DEFAULT_LIMIT,
     endpoint: str = "",
     database: str = "",
@@ -134,17 +148,25 @@ def list_greptimedb_tables(
     password: str = "",
     timeout_seconds: float = DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
     max_results: int = DEFAULT_GREPTIMEDB_MAX_RESULTS,
+    _instances: Any = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """List GreptimeDB databases/tables, or describe one table."""
-    config = GreptimeDBConfig(
-        endpoint=endpoint,
-        database=database,
-        username=username,
-        password=password,
-        timeout_seconds=timeout_seconds,
-        max_results=max_results,
+    connection, instance_name, problem = resolve_connection(
+        instance,
+        _instances or {},
+        default_connection(
+            endpoint=endpoint,
+            database=database,
+            username=username,
+            password=password,
+            timeout_seconds=timeout_seconds,
+            max_results=max_results,
+        ),
     )
+    if problem is not None:
+        return masked_tool_unavailable(SOURCE, problem, tables=[])
+    config = GreptimeDBConfig(**connection)
     conflict = config.auth_conflict()
     if not config.is_configured or conflict:
         return masked_tool_unavailable(SOURCE, conflict or _NOT_CONFIGURED, tables=[])
@@ -174,6 +196,7 @@ def list_greptimedb_tables(
                 {
                     "source": SOURCE,
                     "available": True,
+                    "instance": instance_name,
                     "table": table,
                     "columns": [
                         {
@@ -210,6 +233,7 @@ def list_greptimedb_tables(
     output: dict[str, Any] = {
         "source": SOURCE,
         "available": True,
+        "instance": instance_name,
         "schema": schema,
         "databases": [str(row[0]) for row in databases_result.get("rows", [])]
         if databases_result.get("success")
@@ -224,7 +248,8 @@ def list_greptimedb_tables(
         output["truncation_note"] = (
             f"listing capped at {effective_limit} tables; pass a schema to narrow"
         )
-    return output
+    # Database, schema and table names are identifiers too: mask them like every other result.
+    return mask_tool_output(output)
 
 
 __all__ = ["EVIDENCE_LABEL", "SOURCE", "list_greptimedb_tables"]

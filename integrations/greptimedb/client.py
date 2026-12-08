@@ -21,6 +21,7 @@ from integrations.greptimedb.config import GreptimeDBConfig
 from integrations.greptimedb.normalization import (
     column_schemas_from_sql_payload,
     error_message,
+    has_record_set,
     parse_promql_payload,
     rows_as_records,
     rows_from_sql_payload,
@@ -47,6 +48,19 @@ def time_bounds(minutes: int) -> tuple[datetime, datetime]:
     """``(start, now)`` for a look-back window of at least one minute."""
     now = datetime.now(UTC)
     return now - timedelta(minutes=max(int(minutes), 1)), now
+
+
+def _transport_error(kind: str) -> str:
+    """A connection-level failure, naming the command that tells the operator what is wrong.
+
+    Tools are offered as soon as credentials classify; connectivity is proven by
+    ``opensre integrations verify greptimedb`` or by the first request, so that
+    request must say what to run when it cannot reach the server.
+    """
+    return (
+        f"GreptimeDB could not be reached ({kind}). Run `opensre integrations verify greptimedb` "
+        "to check the host, credentials and network."
+    )
 
 
 def failure(response: httpx.Response) -> dict[str, Any]:
@@ -196,7 +210,7 @@ class GreptimeDBClient:
                 data={"sql": text},
             )
         except httpx.HTTPError as exc:
-            return {"success": False, "error": f"GreptimeDB request failed: {type(exc).__name__}"}
+            return {"success": False, "error": _transport_error(type(exc).__name__)}
         if response.status_code != HTTPStatus.OK:
             return failure(response)
         try:
@@ -205,6 +219,15 @@ class GreptimeDBClient:
             return {"success": False, "error": "GreptimeDB returned a non-JSON response."}
         if isinstance(payload, dict) and payload.get("error"):
             return {"success": False, "error": error_message(response.text)}
+        # A 200 whose body is not a record set (a proxy's JSON error page, a
+        # gateway "temporarily unavailable") must not read as "no rows".
+        if not has_record_set(payload):
+            snippet = response.text.strip().replace("\n", " ")[:120]
+            return {
+                "success": False,
+                "error": f"GreptimeDB returned HTTP 200 without a record set ({snippet!r})",
+                "status_code": HTTPStatus.OK,
+            }
         column_schemas = column_schemas_from_sql_payload(payload)
         rows = rows_from_sql_payload(payload)
         return {
@@ -215,9 +238,24 @@ class GreptimeDBClient:
             "row_count": len(rows),
         }
 
-    def promql_range(self, query: str, *, minutes: int, step_seconds: int) -> dict[str, Any]:
-        """Query a range vector over the last *minutes* at *step_seconds* resolution."""
-        start, end = time_bounds(minutes)
+    def promql_range(
+        self,
+        query: str,
+        *,
+        minutes: int,
+        step_seconds: int,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Query a range vector at *step_seconds* resolution over an absolute or relative window.
+
+        Without *start*/*end* the window is the last *minutes*; with them it is
+        ``[start, end)`` (``end`` defaults to now).
+        """
+        if start is not None:
+            start, end = start, (end or datetime.now(UTC))
+        else:
+            start, end = time_bounds(minutes)
         start_unix, end_unix = str(int(start.timestamp())), str(int(end.timestamp()))
         step = f"{max(int(step_seconds), 1)}s"
         # 0.x: /v1/promql/range (Prometheus shape). 1.x: /v1/promql with the same window.
@@ -264,7 +302,7 @@ class GreptimeDBClient:
                     params={**self._params(), **fallback_params},
                 )
         except httpx.HTTPError as exc:
-            return {"success": False, "error": f"GreptimeDB request failed: {type(exc).__name__}"}
+            return {"success": False, "error": _transport_error(type(exc).__name__)}
         if response.status_code != HTTPStatus.OK:
             return failure(response)
         try:

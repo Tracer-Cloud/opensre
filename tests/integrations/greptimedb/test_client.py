@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
+from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any
 
@@ -282,10 +283,11 @@ def test_sql_transport_failure_is_returned_not_raised() -> None:
         raise httpx.ConnectError("refused", request=request)
 
     client, _ = _client(_down)
-    assert client.sql("SELECT 1") == {
-        "success": False,
-        "error": "GreptimeDB request failed: ConnectError",
-    }
+    failed = client.sql("SELECT 1")
+    assert failed["success"] is False
+    # Connectivity is proven by the first request, so that request names the check to run.
+    assert failed["error"].startswith("GreptimeDB could not be reached (ConnectError)")
+    assert "opensre integrations verify greptimedb" in failed["error"]
 
 
 def test_sql_rejects_a_blank_statement_without_a_request() -> None:
@@ -522,3 +524,67 @@ def test_client_closes_its_transport_on_exit() -> None:
     assert GreptimeDBClient(GreptimeDBConfig(username="u")).is_configured is False
     full = GreptimeDBConfig(endpoint=_ENDPOINT, database="public", username="u", password="p")
     assert GreptimeDBClient(full).is_configured
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"message": "temporarily unavailable"},
+        {"output": "nope"},
+        {"output": [{"foo": "bar"}]},
+        {"output": [{"records": {"rows": "not-a-list"}}]},
+    ],
+)
+def test_sql_rejects_a_200_that_is_not_a_record_set(body: Any) -> None:
+    def _proxy(_request: httpx.Request) -> httpx.Response:
+        return _json(HTTPStatus.OK, body)
+
+    client, _ = _client(_proxy)
+    result = client.sql("SELECT 1")
+    assert result["success"] is False, result
+    assert "without a record set" in result["error"]
+    assert result["status_code"] == HTTPStatus.OK
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"output": []},
+        {"output": [{"records": []}]},
+        {
+            "output": [
+                {
+                    "records": {
+                        "schema": {"column_schemas": [{"name": "x", "data_type": "Int32"}]},
+                        "rows": [],
+                        "total_rows": 0,
+                    }
+                }
+            ]
+        },
+    ],
+)
+def test_sql_keeps_a_valid_empty_record_set_successful(body: Any) -> None:
+    def _empty(_request: httpx.Request) -> httpx.Response:
+        return _json(HTTPStatus.OK, body)
+
+    client, _ = _client(_empty)
+    result = client.sql("SELECT * FROM t WHERE 1 = 0")
+    assert result["success"] is True and result["row_count"] == 0, result
+
+
+def test_promql_range_accepts_an_absolute_window() -> None:
+    captured: list[httpx.Request] = []
+
+    def _capture(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return _json(HTTPStatus.OK, PROMQL_V0_MATRIX)
+
+    client, _ = _client(_capture)
+    start = datetime(2026, 12, 7, 14, 5, tzinfo=UTC)
+    end = datetime(2026, 12, 7, 14, 20, tzinfo=UTC)
+    result = client.promql_range("up", minutes=999, step_seconds=60, start=start, end=end)
+    assert result["success"] is True
+    params = captured[0].url.params
+    assert int(params["start"]) == int(start.timestamp())
+    assert int(params["end"]) == int(end.timestamp())

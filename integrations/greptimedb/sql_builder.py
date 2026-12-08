@@ -262,6 +262,23 @@ def _first_match(columns: list[ColumnInfo], candidates: tuple[str, ...]) -> str 
     return None
 
 
+def resolve_time_column(columns: list[ColumnInfo]) -> str | None:
+    """The column a time filter applies to.
+
+    GreptimeDB's designated time index (semantic type ``TIMESTAMP``) wins over
+    any other timestamp-valued column: a table may carry ``ingested_at`` as a
+    plain field before ``event_time``, and filtering on ingestion time would
+    misplace delayed or backfilled telemetry. A timestamp *typed* column is the
+    fallback for tables without semantic types (older releases), then a
+    conventional name.
+    """
+    by_semantic = next((c.name for c in columns if c.semantic_type == "TIMESTAMP"), None)
+    if by_semantic:
+        return by_semantic
+    by_type = next((c.name for c in columns if is_timestamp_type(c.data_type)), None)
+    return by_type or _first_match(columns, _TIME_CANDIDATES)
+
+
 def resolve_log_columns(columns: list[ColumnInfo]) -> LogColumns:
     """Pick the time/message/severity/service/trace/host columns of a log table.
 
@@ -270,14 +287,7 @@ def resolve_log_columns(columns: list[ColumnInfo]) -> LogColumns:
     conventional name, else the first string field. Everything else is matched
     by name only — guessing a severity or service column would mislabel logs.
     """
-    time_column = next(
-        (
-            column.name
-            for column in columns
-            if column.semantic_type == "TIMESTAMP" or is_timestamp_type(column.data_type)
-        ),
-        None,
-    ) or _first_match(columns, _TIME_CANDIDATES)
+    time_column = resolve_time_column(columns)
     if time_column is None:
         raise ValueError("the table has no timestamp column to bound the search by")
 
@@ -346,14 +356,7 @@ class TraceColumns:
 
 def resolve_trace_columns(columns: list[ColumnInfo]) -> TraceColumns:
     """Pick the time/trace-id/span columns of a spans table by conventional names."""
-    time_column = next(
-        (
-            column.name
-            for column in columns
-            if column.semantic_type == "TIMESTAMP" or is_timestamp_type(column.data_type)
-        ),
-        None,
-    ) or _first_match(columns, _TIME_CANDIDATES)
+    time_column = resolve_time_column(columns)
     if time_column is None:
         raise ValueError("the table has no timestamp column to bound the search by")
     trace_column = _first_match(columns, _TRACE_ID_CANDIDATES)
@@ -397,6 +400,7 @@ def build_traces_query(
     columns: TraceColumns,
     *,
     start: datetime,
+    end: datetime | None = None,
     trace_id: str = "",
     service: str = "",
     span_name: str = "",
@@ -411,7 +415,7 @@ def build_traces_query(
         raise UnsupportedFilter("service", table)
     if span_name and not columns.span_name:
         raise UnsupportedFilter("span_name", table)
-    clauses = [f"{quote_identifier(columns.time)} >= {quote_string(utc_timestamp(start))}"]
+    clauses = time_bounds_clause(columns.time, start, end)
     if trace_id:
         clauses.append(f"{quote_identifier(columns.trace_id)} = {quote_string(trace_id)}")
     if service and columns.service:
@@ -426,6 +430,14 @@ def build_traces_query(
         f"SELECT * FROM {quote_qualified_name(table)} WHERE {where} "
         f"ORDER BY {order} DESC LIMIT {max(int(limit), 1)}"
     )
+
+
+def time_bounds_clause(time_column: str, start: datetime, end: datetime | None) -> list[str]:
+    """``time >= start [AND time < end]``: the lower bound alone would pull in later telemetry."""
+    clauses = [f"{quote_identifier(time_column)} >= {quote_string(utc_timestamp(start))}"]
+    if end is not None:
+        clauses.append(f"{quote_identifier(time_column)} < {quote_string(utc_timestamp(end))}")
+    return clauses
 
 
 def severity_values(severity: str) -> tuple[str, ...]:
@@ -454,6 +466,7 @@ def build_logs_query(
     columns: LogColumns,
     *,
     start: datetime,
+    end: datetime | None = None,
     service: str = "",
     severity: str = "",
     keywords: list[str] | tuple[str, ...] = (),
@@ -472,7 +485,7 @@ def build_logs_query(
         raise UnsupportedFilter("service", table)
     if trace_id and not columns.trace_id:
         raise UnsupportedFilter("trace_id", table)
-    clauses = [f"{quote_identifier(columns.time)} >= {quote_string(utc_timestamp(start))}"]
+    clauses = time_bounds_clause(columns.time, start, end)
     if severity and columns.severity:
         values = ", ".join(quote_string(value) for value in severity_values(severity))
         clauses.append(f"lower({quote_identifier(columns.severity)}) IN ({values})")
@@ -516,6 +529,7 @@ __all__ = [
     "quote_qualified_name",
     "quote_string",
     "resolve_log_columns",
+    "resolve_time_column",
     "resolve_trace_columns",
     "service_name_from_attributes",
     "severity_values",

@@ -71,6 +71,32 @@ def records_from_sql_payload(payload: Any) -> tuple[list[str], list[list[Any]]]:
     return names, rows_from_sql_payload(payload)
 
 
+def has_record_set(payload: Any) -> bool:
+    """Whether a 200 body carries one of the two record-set shapes (or an empty ``output`` list).
+
+    0.x wraps rows as ``output[0].records`` beside ``output[0].schema``; 1.x as
+    ``output[0].records = {schema, rows, total_rows}``. Anything else — a JSON
+    error page from a proxy, ``{"message": "temporarily unavailable"}`` — is not
+    a result and must not be read as an empty one.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("output"), list):
+        return False
+    outputs = payload["output"]
+    if not outputs:
+        return True
+    first = outputs[0]
+    if not isinstance(first, dict):
+        return False
+    records = first.get("records")
+    if isinstance(records, list):
+        return True
+    return (
+        isinstance(records, dict)
+        and isinstance(records.get("rows"), list)
+        and isinstance(records.get("schema"), dict)
+    )
+
+
 def rows_as_records(
     column_schemas: list[dict[str, str]] | list[str], rows: list[list[Any]]
 ) -> list[dict[str, Any]]:
@@ -228,6 +254,7 @@ __all__ = [
     "column_schemas_from_sql_payload",
     "epoch_seconds",
     "error_message",
+    "has_record_set",
     "iso_from_epoch_seconds",
     "json_safe_rows",
     "is_numeric_type",

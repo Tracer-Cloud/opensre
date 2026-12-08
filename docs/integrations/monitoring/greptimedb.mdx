@@ -64,6 +64,8 @@ The optional settings below (`GREPTIMEDB_LOGS_TABLE`, `GREPTIMEDB_TRACES_TABLE`,
 export GREPTIMEDB_INSTANCES='[{"name":"prod","endpoint":"http://greptimedb-prod.internal:4000","database":"prod","username":"greptime","password":"..."},{"name":"staging","endpoint":"http://greptimedb-staging.internal:4000","database":"public","username":"greptime","password":"..."}]'
 ```
 
+Every tool takes an optional `instance` argument naming one of these. Without it the first instance is used; an unknown name is refused with the configured names listed, so an investigation can never be silently answered from the wrong database. Results and citations name the instance that answered.
+
 ## Credentials
 
 - Use a database account with **read** access only; every OpenSRE tool is read-only.
@@ -80,7 +82,9 @@ export GREPTIMEDB_INSTANCES='[{"name":"prod","endpoint":"http://greptimedb-prod.
 | `keywords` |  | Words the message must contain (all of them) |
 | `trace_id` |  | Follow one trace |
 | `table` |  | Another log table than `GREPTIMEDB_LOGS_TABLE` |
-| `time_range_minutes` |  | Default `60` |
+| `instance` |  | Named connection from `GREPTIMEDB_INSTANCES` (default: the first one). Unknown names are refused — never answered from another instance |
+| `time_range_minutes` |  | Default `60`; relative window ending now |
+| `start` / `end` |  | Absolute window instead — ISO-8601 (`2026-12-07T14:05:00Z`) or epoch seconds; `end` defaults to now and requires `start`. Both ends are applied, so late-arriving telemetry outside the window is excluded |
 | `limit` |  | Default `50` |
 
 Returns `logs` (newest first), the `error_logs` subset, the column mapping it used, and a `truncation_note` when more rows matched than returned.
@@ -90,8 +94,10 @@ Returns `logs` (newest first), the `error_logs` subset, the column mapping it us
 | Parameter | Required | Description |
 | --- | --- | --- |
 | `query` | ✓ | PromQL expression, e.g. `rate(http_requests_total[5m])` |
-| `time_range_minutes` |  | Default `60` |
-| `step_seconds` |  | Default `60` |
+| `instance` |  | Named connection (see the logs tool) |
+| `time_range_minutes` |  | Default `60`; relative window ending now |
+| `start` / `end` |  | Absolute window (see the logs tool) |
+| `step_seconds` |  | Default `60`. A window that would ask the backend for more than 20,000 evaluations per series is coarsened to the finest step that fits, and the result reports the effective step |
 | `limit` |  | Most recent points kept per series (default `100`) |
 
 Returns `series` (`{metric, values: [[epoch_seconds, value], …]}`) and a `summary` with `last`/`min`/`max` per series.
@@ -104,7 +110,9 @@ Returns `series` (`{metric, values: [[epoch_seconds, value], …]}`) and a `summ
 | `trace_id` |  | Follow one trace |
 | `span_name` |  | Substring match on the span/operation name |
 | `table` |  | Another spans table than `GREPTIMEDB_TRACES_TABLE` |
-| `time_range_minutes` |  | Default `60` |
+| `instance` |  | Named connection (see the logs tool) |
+| `time_range_minutes` |  | Default `60`; relative window ending now |
+| `start` / `end` |  | Absolute window (see the logs tool) |
 | `limit` |  | Max spans per trace and max traces (default `100`) |
 
 Returns `traces` — newest first — each with `root_span`, `service`, `start`, `duration_ms`, `span_count`, `error`, and its `spans` (`span_id`, `parent_span_id`, `name`, `start`, `duration_ms`, `status`). When the root span itself was not returned (for example under a `service` filter that only matched a downstream span), `root_observed` is `false` and `root_span`, `service` and `duration_ms` are `null` rather than guessed from the earliest child.
@@ -123,6 +131,7 @@ Returns `traces` — newest first — each with `root_span`, `service`, `start`,
 | Parameter | Required | Description |
 | --- | --- | --- |
 | `sql` | ✓ | One read-only statement |
+| `instance` |  | Named connection (see the logs tool) |
 | `limit` |  | Row cap applied when the statement has no `LIMIT` (default `100`) |
 
 Every statement is checked before it is sent: the first keyword must be `SELECT`, `WITH`, `SHOW`, `DESCRIBE`, or `EXPLAIN`; `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, `COPY`, `INTO`, … are refused wherever they appear (comments and string literals cannot hide them); and a statement may not carry a second statement after `;`. Timestamp-typed columns come back as ISO-8601. `SELECT`/`WITH` statements are fetched with one lookahead row past `limit`, so `truncated: true` means more rows *did* match (`truncation_exact: true`); `SHOW`/`DESCRIBE` are capped on the returned rows, where a full page only means more rows *may* exist.
@@ -133,7 +142,7 @@ Every statement is checked before it is sent: the first keyword must be `SELECT`
 opensre integrations verify greptimedb
 ```
 
-The probe runs `SELECT 1` through `/v1/sql` with your credentials and database, so a pass means every tool will authenticate too. A `404` means `GREPTIMEDB_URL` is not the HTTP endpoint (check the port); a `401`/`403` means the username or password is wrong; `Database not found` means `GREPTIMEDB_DATABASE` is wrong.
+The probe runs `SELECT 1` through `/v1/sql` with your credentials and database, so a pass means every tool will authenticate too. **What "configured" means for the tools:** they are offered to the agent as soon as host, database, username and password are present — from the store *or* from the environment; no network call is made per turn. `verify` is the explicit reachability check, and the first tool request is the implicit one: a connection failure comes back as a structured error naming `opensre integrations verify greptimedb` rather than as an empty result. A `404` means `GREPTIMEDB_URL` is not the HTTP endpoint (check the port); a `401`/`403` means the username or password is wrong; `Database not found` means `GREPTIMEDB_DATABASE` is wrong.
 
 ## Troubleshooting
 

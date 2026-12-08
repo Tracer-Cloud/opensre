@@ -18,11 +18,13 @@ from integrations.greptimedb.sql_builder import (
     quote_qualified_name,
     quote_string,
     resolve_log_columns,
+    resolve_time_column,
     resolve_trace_columns,
     service_name_from_attributes,
     severity_values,
     utc_timestamp,
 )
+from integrations.greptimedb.time_window import TimeWindow, resolve_time_window
 
 _START = datetime(2026, 11, 29, 14, 0, tzinfo=UTC)
 
@@ -297,3 +299,60 @@ def test_service_name_from_attributes_accepts_objects_and_json_text() -> None:
     assert service_name_from_attributes({"k": "v"}) == ""
     assert service_name_from_attributes("not json") == ""
     assert service_name_from_attributes(None) == ""
+
+
+def test_time_column_prefers_the_designated_index_over_an_earlier_timestamp_field() -> None:
+    # Delayed/backfilled telemetry: ``ingested_at`` (a plain field) precedes the time index.
+    columns = [
+        ColumnInfo("ingested_at", "TimestampNanosecond", "FIELD"),
+        ColumnInfo("event_time", "TimestampNanosecond", "TIMESTAMP"),
+        ColumnInfo("trace_id", "String", "TAG"),
+        ColumnInfo("body", "String", "FIELD"),
+    ]
+    assert resolve_time_column(columns) == "event_time"
+    assert resolve_log_columns(columns).time == "event_time"
+    assert resolve_trace_columns(columns).time == "event_time"
+    # Without semantic types (older releases) a timestamp-typed column wins, then a conventional name.
+    assert (
+        resolve_time_column([ColumnInfo("ts", "TimestampSecond"), ColumnInfo("msg", "String")])
+        == "ts"
+    )
+    assert (
+        resolve_time_column([ColumnInfo("time", "String"), ColumnInfo("msg", "String")]) == "time"
+    )
+
+
+def test_builders_bound_both_ends_of_an_absolute_window() -> None:
+    columns = resolve_log_columns(
+        [ColumnInfo("ts", "TimestampSecond", "TIMESTAMP"), ColumnInfo("msg", "String", "FIELD")]
+    )
+    start = datetime(2026, 12, 7, 14, 5, tzinfo=UTC)
+    end = datetime(2026, 12, 7, 14, 20, tzinfo=UTC)
+    statement = build_logs_query("public.raw", columns, start=start, end=end, limit=5)
+    assert "WHERE \"ts\" >= '2026-12-07 14:05:00' AND \"ts\" < '2026-12-07 14:20:00'" in statement
+    # A relative window keeps the lower bound only.
+    assert "< '" not in build_logs_query("public.raw", columns, start=start, limit=5)
+    traces = resolve_trace_columns(
+        [ColumnInfo("ts", "TimestampSecond", "TIMESTAMP"), ColumnInfo("trace_id", "String", "TAG")]
+    )
+    assert "AND \"ts\" < '2026-12-07 14:20:00'" in build_traces_query(
+        "spans", traces, start=start, end=end
+    )
+
+
+def test_resolve_time_window_accepts_iso_and_epoch_and_rejects_inconsistent_requests() -> None:
+    now = datetime(2026, 12, 8, 15, 0, tzinfo=UTC)
+    relative = resolve_time_window(30, None, None, now=now)
+    assert isinstance(relative, TimeWindow) and relative.seconds == 1800 and relative.end == now
+    absolute = resolve_time_window(30, "2026-12-07T14:05:00Z", "2026-12-07T14:20:00Z", now=now)
+    assert isinstance(absolute, TimeWindow) and absolute.minutes == 15
+    epoch = int(datetime(2026, 12, 8, 14, 0, tzinfo=UTC).timestamp())
+    assert isinstance(resolve_time_window(30, str(epoch), None, now=now), TimeWindow)
+    assert (
+        resolve_time_window(30, None, "2026-12-07T14:20:00Z", now=now)
+        == "`start` is required when `end` is given."
+    )
+    assert "before `end`" in str(
+        resolve_time_window(30, "2026-12-07T14:20:00Z", "2026-12-07T14:05:00Z", now=now)
+    )
+    assert "Could not parse" in str(resolve_time_window(30, "yesterday-ish", None, now=now))

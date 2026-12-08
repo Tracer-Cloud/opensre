@@ -14,7 +14,7 @@ from core.tool import SideEffectLevel
 from core.tool_framework import tool
 from infrastructure.text.truncation import truncate
 from integrations.greptimedb.availability import greptimedb_available_or_backend
-from integrations.greptimedb.client import GreptimeDBClient, time_bounds
+from integrations.greptimedb.client import GreptimeDBClient
 from integrations.greptimedb.config import (
     DEFAULT_GREPTIMEDB_MAX_RESULTS,
     DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
@@ -23,6 +23,8 @@ from integrations.greptimedb.config import (
     clamp_limit,
     greptimedb_extract_params,
 )
+from integrations.greptimedb.instances import connection as default_connection
+from integrations.greptimedb.instances import instances_from_sources, resolve_connection
 from integrations.greptimedb.normalization import epoch_seconds, iso_from_epoch_seconds
 from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
 from integrations.greptimedb.sql_builder import (
@@ -35,6 +37,7 @@ from integrations.greptimedb.sql_builder import (
     resolve_trace_columns,
     sql_payload_to_columns,
 )
+from integrations.greptimedb.time_window import resolve_time_window
 
 SOURCE = "greptimedb_traces"
 EVIDENCE_LABEL = "GreptimeDB Traces"
@@ -51,6 +54,7 @@ def _traces_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     gd = sources.get("greptimedb", {})
     return {
         **greptimedb_extract_params(sources),
+        "_instances": instances_from_sources(sources),
         "table": str(gd.get("traces_table") or DEFAULT_GREPTIMEDB_TRACES_TABLE).strip(),
         "time_range_minutes": gd.get("time_range_minutes", 60),
         "limit": DEFAULT_LIMIT,
@@ -58,13 +62,25 @@ def _traces_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     }
 
 
+_ERROR_STATUSES: frozenset[str] = frozenset(
+    {"ERROR", "STATUS_CODE_ERROR", "2", "FAILED", "FAILURE", "FATAL", "CRITICAL", "EXCEPTION"}
+)
+"""Exact spellings of an error status: OTel's ``STATUS_CODE_ERROR`` / integer ``2``, plus common aliases."""
+
+
 def _is_error(value: Any) -> bool:
+    """Whether a status column value marks a failed span.
+
+    Matching is exact on purpose: OTel encodes the same status as the enum
+    ``STATUS_CODE_ERROR`` or the integer ``2``, and a substring test would read
+    ``"200"`` (a custom HTTP-ish status) as an error while letting integer
+    ``200`` pass. Booleans are their own error column.
+    """
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
-        return int(value) == 2  # OTel StatusCode.ERROR
-    text = str(value or "").strip().lower()
-    return bool(text) and any(word == text or word in text for word in _ERROR_STATUS_WORDS)
+        return int(value) == 2
+    return str(value or "").strip().upper() in _ERROR_STATUSES
 
 
 _ROOT_PARENT_IDS: frozenset[str] = frozenset({"", "0" * 16, "0" * 32})
@@ -160,12 +176,16 @@ def _normalize_traces(
     *,
     table: str,
     limit: int,
+    instance: str = "default",
+    window: str = "",
 ) -> dict[str, Any]:
     types = {column.name: column.data_type for column in column_info}
     traces = group_spans_into_traces(result.get("records", []), columns, types, limit)
     output: dict[str, Any] = {
         "source": SOURCE,
         "available": True,
+        "instance": instance,
+        "window": window,
         "table": table,
         "traces": traces,
         "trace_count": len(traces),
@@ -190,6 +210,12 @@ def _normalize_traces(
     return cast(dict[str, Any], mask_tool_output(output))
 
 
+def _instance_suffix(output: dict[str, Any]) -> str:
+    """Cite the named instance unless it is the default one."""
+    instance = str(output.get("instance") or "")
+    return f" on instance {instance}" if instance and instance != "default" else ""
+
+
 def _map_query_greptimedb_traces(
     evidence: dict[str, Any], output: dict[str, Any], tool_input: dict[str, Any]
 ) -> None:
@@ -206,6 +232,7 @@ def _map_query_greptimedb_traces(
     if target:
         # The citation is model input too: mask the raw filter the model passed.
         summary += f" for {truncate(str(mask_tool_output(str(target))), _TARGET_TRUNCATE_LEN)}"
+    summary += _instance_suffix(output)
     evidence["greptimedb_traces"] = traces
     evidence["greptimedb_traces_table"] = output.get("table", "")
     record_evidence_entry(
@@ -252,7 +279,23 @@ _TRACES_ANTI_EXAMPLES = (
                 "type": "string",
                 "description": "Substring match on the span/operation name",
             },
-            "time_range_minutes": {"type": "integer", "default": 60},
+            "instance": {
+                "type": "string",
+                "description": "Named connection from GREPTIMEDB_INSTANCES (defaults to the first one); unknown names are refused",
+            },
+            "time_range_minutes": {
+                "type": "integer",
+                "default": 60,
+                "description": "Relative window ending now; ignored when `start` is given",
+            },
+            "start": {
+                "type": "string",
+                "description": "Absolute window start, ISO-8601 (2026-12-08T14:05:00Z) or epoch seconds",
+            },
+            "end": {
+                "type": "string",
+                "description": "Absolute window end (default: now); requires `start`",
+            },
             "limit": {
                 "type": "integer",
                 "default": DEFAULT_LIMIT,
@@ -261,7 +304,7 @@ _TRACES_ANTI_EXAMPLES = (
         },
         "required": [],
     },
-    injected_params=("endpoint", "database", "timeout_seconds", "max_results"),
+    injected_params=("_instances", "endpoint", "database", "timeout_seconds", "max_results"),
     is_available=greptimedb_available_or_backend,
     extract_params=_traces_extract_params,
     evidence_mapper=_map_query_greptimedb_traces,
@@ -271,7 +314,10 @@ def query_greptimedb_traces(
     service: str = "",
     trace_id: str = "",
     span_name: str = "",
+    instance: str = "",
     time_range_minutes: int = 60,
+    start: str = "",
+    end: str = "",
     limit: int = DEFAULT_LIMIT,
     endpoint: str = "",
     database: str = "",
@@ -279,10 +325,25 @@ def query_greptimedb_traces(
     password: str = "",
     timeout_seconds: float = DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
     max_results: int = DEFAULT_GREPTIMEDB_MAX_RESULTS,
+    _instances: Any = None,
     greptimedb_backend: Any = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Search GreptimeDB spans by service, trace id, or span name over a time window."""
+    connection, instance_name, problem = resolve_connection(
+        instance,
+        _instances or {},
+        default_connection(
+            endpoint=endpoint,
+            database=database,
+            username=username,
+            password=password,
+            timeout_seconds=timeout_seconds,
+            max_results=max_results,
+        ),
+    )
+    if problem is not None:
+        return masked_tool_unavailable(SOURCE, problem, traces=[])
     effective_limit = clamp_limit(limit, max_results)
     table = (table or "").strip() or DEFAULT_GREPTIMEDB_TRACES_TABLE
     if greptimedb_backend is not None:
@@ -325,16 +386,13 @@ def query_greptimedb_traces(
             ],
             table=table,
             limit=effective_limit,
+            instance=instance_name,
         )
 
-    config = GreptimeDBConfig(
-        endpoint=endpoint,
-        database=database,
-        username=username,
-        password=password,
-        timeout_seconds=timeout_seconds,
-        max_results=max_results,
-    )
+    window = resolve_time_window(time_range_minutes, start, end)
+    if isinstance(window, str):
+        return masked_tool_unavailable(SOURCE, window, traces=[])
+    config = GreptimeDBConfig(**connection)
     conflict = config.auth_conflict()
     if not config.is_configured or conflict:
         return masked_tool_unavailable(SOURCE, conflict or _NOT_CONFIGURED, traces=[])
@@ -359,12 +417,12 @@ def query_greptimedb_traces(
             return masked_tool_unavailable(
                 SOURCE, f"{table} does not look like a spans table: {exc}", traces=[], table=table
             )
-        start, _ = time_bounds(time_range_minutes)
         try:
             statement = build_traces_query(
                 table,
                 columns,
-                start=start,
+                start=window.start,
+                end=window.end,
                 trace_id=trace_id,
                 service=service,
                 span_name=span_name,
@@ -382,6 +440,8 @@ def query_greptimedb_traces(
         sql_payload_to_columns(result["column_schemas"]),
         table=table,
         limit=effective_limit,
+        instance=instance_name,
+        window=window.describe(),
     )
 
 

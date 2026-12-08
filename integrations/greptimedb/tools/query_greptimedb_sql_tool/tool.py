@@ -23,6 +23,8 @@ from integrations.greptimedb.config import (
     clamp_limit,
     greptimedb_extract_params,
 )
+from integrations.greptimedb.instances import connection as default_connection
+from integrations.greptimedb.instances import instances_from_sources, resolve_connection
 from integrations.greptimedb.normalization import (
     epoch_seconds,
     is_timestamp_type,
@@ -44,7 +46,11 @@ _NOT_CONFIGURED = (
 
 
 def _sql_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
-    return {**greptimedb_extract_params(sources), "limit": DEFAULT_LIMIT}
+    return {
+        **greptimedb_extract_params(sources),
+        "_instances": instances_from_sources(sources),
+        "limit": DEFAULT_LIMIT,
+    }
 
 
 def _readable_records(
@@ -66,6 +72,12 @@ def _readable_records(
     return records
 
 
+def _instance_suffix(output: dict[str, Any]) -> str:
+    """Cite the named instance unless it is the default one."""
+    instance = str(output.get("instance") or "")
+    return f" on instance {instance}" if instance and instance != "default" else ""
+
+
 def _map_query_greptimedb_sql(
     evidence: dict[str, Any], output: dict[str, Any], _tool_input: dict[str, Any]
 ) -> None:
@@ -79,7 +91,8 @@ def _map_query_greptimedb_sql(
         evidence,
         source="query_greptimedb_sql",
         label=EVIDENCE_LABEL,
-        summary=f"{count} row(s) for {truncate(str(output.get('sql', '')), _SQL_TRUNCATE_LEN)}",
+        summary=f"{count} row(s) for {truncate(str(output.get('sql', '')), _SQL_TRUNCATE_LEN)}"
+        + _instance_suffix(output),
     )
 
 
@@ -112,6 +125,10 @@ _SQL_ANTI_EXAMPLES = (
         "type": "object",
         "properties": {
             "sql": {"type": "string", "description": "One read-only SQL statement"},
+            "instance": {
+                "type": "string",
+                "description": "Named connection from GREPTIMEDB_INSTANCES (defaults to the first one); unknown names are refused",
+            },
             "limit": {
                 "type": "integer",
                 "default": DEFAULT_LIMIT,
@@ -120,13 +137,14 @@ _SQL_ANTI_EXAMPLES = (
         },
         "required": ["sql"],
     },
-    injected_params=("endpoint", "database", "timeout_seconds", "max_results"),
+    injected_params=("_instances", "endpoint", "database", "timeout_seconds", "max_results"),
     is_available=greptimedb_available_or_backend,
     extract_params=_sql_extract_params,
     evidence_mapper=_map_query_greptimedb_sql,
 )
 def query_greptimedb_sql(
     sql: str = "",
+    instance: str = "",
     limit: int = DEFAULT_LIMIT,
     endpoint: str = "",
     database: str = "",
@@ -134,21 +152,29 @@ def query_greptimedb_sql(
     password: str = "",
     timeout_seconds: float = DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
     max_results: int = DEFAULT_GREPTIMEDB_MAX_RESULTS,
+    _instances: Any = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Run one read-only SQL statement against GreptimeDB."""
-    effective_limit = clamp_limit(limit, max_results)
+    connection, instance_name, problem = resolve_connection(
+        instance,
+        _instances or {},
+        default_connection(
+            endpoint=endpoint,
+            database=database,
+            username=username,
+            password=password,
+            timeout_seconds=timeout_seconds,
+            max_results=max_results,
+        ),
+    )
+    if problem is not None:
+        return masked_tool_unavailable(SOURCE, problem, sql=sql)
+    config = GreptimeDBConfig(**connection)
+    effective_limit = clamp_limit(limit, config.max_results)
     statement, refused = guard_statement(sql, effective_limit)
     if refused is not None:
         return masked_tool_unavailable(SOURCE, refusal_message(refused), sql=sql)
-    config = GreptimeDBConfig(
-        endpoint=endpoint,
-        database=database,
-        username=username,
-        password=password,
-        timeout_seconds=timeout_seconds,
-        max_results=max_results,
-    )
     conflict = config.auth_conflict()
     if not config.is_configured or conflict:
         return masked_tool_unavailable(SOURCE, conflict or _NOT_CONFIGURED, sql=sql)
@@ -167,6 +193,7 @@ def query_greptimedb_sql(
     output: dict[str, Any] = {
         "source": SOURCE,
         "available": True,
+        "instance": instance_name,
         "sql": statement,
         "columns": result["column_schemas"],
         "records": _readable_records(result["column_schemas"], rows),

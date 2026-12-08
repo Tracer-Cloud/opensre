@@ -18,7 +18,7 @@ from core.tool_framework import tool
 from infrastructure.evidence.evidence_compaction import compact_logs, summarize_counts
 from infrastructure.text.truncation import truncate
 from integrations.greptimedb.availability import greptimedb_available_or_backend
-from integrations.greptimedb.client import GreptimeDBClient, time_bounds
+from integrations.greptimedb.client import GreptimeDBClient
 from integrations.greptimedb.config import (
     DEFAULT_GREPTIMEDB_LOGS_TABLE,
     DEFAULT_GREPTIMEDB_MAX_RESULTS,
@@ -27,6 +27,8 @@ from integrations.greptimedb.config import (
     clamp_limit,
     greptimedb_extract_params,
 )
+from integrations.greptimedb.instances import connection as default_connection
+from integrations.greptimedb.instances import instances_from_sources, resolve_connection
 from integrations.greptimedb.normalization import epoch_seconds, iso_from_epoch_seconds
 from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
 from integrations.greptimedb.sql_builder import (
@@ -39,6 +41,7 @@ from integrations.greptimedb.sql_builder import (
     service_name_from_attributes,
     sql_payload_to_columns,
 )
+from integrations.greptimedb.time_window import resolve_time_window
 
 SOURCE = "greptimedb_logs"
 EVIDENCE_LABEL = "GreptimeDB Logs"
@@ -83,6 +86,7 @@ def _logs_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     gd = sources.get("greptimedb", {})
     return {
         **greptimedb_extract_params(sources),
+        "_instances": instances_from_sources(sources),
         "table": str(gd.get("logs_table") or DEFAULT_GREPTIMEDB_LOGS_TABLE).strip(),
         "time_range_minutes": gd.get("time_range_minutes", 60),
         "limit": DEFAULT_LIMIT,
@@ -135,6 +139,8 @@ def _normalize_logs(
     table: str,
     service: str,
     limit: int,
+    instance: str = "default",
+    window: str = "",
 ) -> dict[str, Any]:
     types = {column.name: column.data_type for column in column_info}
     logs = [_normalize_record(record, columns, types) for record in result.get("records", [])]
@@ -144,6 +150,8 @@ def _normalize_logs(
     output: dict[str, Any] = {
         "source": SOURCE,
         "available": True,
+        "instance": instance,
+        "window": window,
         "table": table,
         "service": service,
         "logs": compacted_logs,
@@ -166,6 +174,12 @@ def _normalize_logs(
     return cast(dict[str, Any], mask_tool_output(output))
 
 
+def _instance_suffix(output: dict[str, Any]) -> str:
+    """Cite the named instance unless it is the default one."""
+    instance = str(output.get("instance") or "")
+    return f" on instance {instance}" if instance and instance != "default" else ""
+
+
 def _map_query_greptimedb_logs(
     evidence: dict[str, Any], output: dict[str, Any], tool_input: dict[str, Any]
 ) -> None:
@@ -185,6 +199,7 @@ def _map_query_greptimedb_logs(
     target = output.get("service") or output.get("table")
     if target:
         summary += f" for {truncate(str(target), _TARGET_TRUNCATE_LEN)}"
+    summary += _instance_suffix(output)
     evidence["greptimedb_logs"] = logs
     evidence["greptimedb_error_logs"] = output.get("error_logs") or []
     evidence["greptimedb_logs_table"] = output.get("table", "")
@@ -237,12 +252,28 @@ _LOGS_ANTI_EXAMPLES = (
                 "description": "Words the message must contain (all of them, case-insensitive)",
             },
             "trace_id": {"type": "string", "description": "Trace id to follow"},
-            "time_range_minutes": {"type": "integer", "default": 60},
+            "instance": {
+                "type": "string",
+                "description": "Named connection from GREPTIMEDB_INSTANCES (defaults to the first one); unknown names are refused",
+            },
+            "time_range_minutes": {
+                "type": "integer",
+                "default": 60,
+                "description": "Relative window ending now; ignored when `start` is given",
+            },
+            "start": {
+                "type": "string",
+                "description": "Absolute window start, ISO-8601 (2026-12-08T14:05:00Z) or epoch seconds",
+            },
+            "end": {
+                "type": "string",
+                "description": "Absolute window end (default: now); requires `start`",
+            },
             "limit": {"type": "integer", "default": DEFAULT_LIMIT},
         },
         "required": [],
     },
-    injected_params=("endpoint", "database", "timeout_seconds", "max_results"),
+    injected_params=("_instances", "endpoint", "database", "timeout_seconds", "max_results"),
     is_available=greptimedb_available_or_backend,
     extract_params=_logs_extract_params,
     evidence_mapper=_map_query_greptimedb_logs,
@@ -253,7 +284,10 @@ def query_greptimedb_logs(
     severity: str = "",
     keywords: list[str] | str | None = None,
     trace_id: str = "",
+    instance: str = "",
     time_range_minutes: int = 60,
+    start: str = "",
+    end: str = "",
     limit: int = DEFAULT_LIMIT,
     endpoint: str = "",
     database: str = "",
@@ -261,19 +295,30 @@ def query_greptimedb_logs(
     password: str = "",
     timeout_seconds: float = DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
     max_results: int = DEFAULT_GREPTIMEDB_MAX_RESULTS,
+    _instances: Any = None,
     greptimedb_backend: Any = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Search GreptimeDB logs with structured filters over a time window."""
     words = _as_keywords(keywords)
-    config = GreptimeDBConfig(
-        endpoint=endpoint,
-        database=database,
-        username=username,
-        password=password,
-        timeout_seconds=timeout_seconds,
-        max_results=max_results,
+    connection, instance_name, problem = resolve_connection(
+        instance,
+        _instances or {},
+        default_connection(
+            endpoint=endpoint,
+            database=database,
+            username=username,
+            password=password,
+            timeout_seconds=timeout_seconds,
+            max_results=max_results,
+        ),
     )
+    if problem is not None:
+        return masked_tool_unavailable(SOURCE, problem, logs=[])
+    window = resolve_time_window(time_range_minutes, start, end)
+    if isinstance(window, str):
+        return masked_tool_unavailable(SOURCE, window, logs=[])
+    config = GreptimeDBConfig(**connection)
     effective_limit = clamp_limit(limit, config.max_results)
 
     if greptimedb_backend is not None:
@@ -306,6 +351,7 @@ def query_greptimedb_logs(
             table=table or DEFAULT_GREPTIMEDB_LOGS_TABLE,
             service=service,
             limit=effective_limit,
+            instance=instance_name,
         )
 
     conflict = config.auth_conflict()
@@ -333,12 +379,12 @@ def query_greptimedb_logs(
             return masked_tool_unavailable(
                 SOURCE, f"{table} does not look like a log table: {exc}", logs=[], table=table
             )
-        start, _ = time_bounds(time_range_minutes)
         try:
             statement = build_logs_query(
                 table,
                 columns,
-                start=start,
+                start=window.start,
+                end=window.end,
                 service=service,
                 severity=severity,
                 keywords=words,
@@ -359,6 +405,8 @@ def query_greptimedb_logs(
         table=table,
         service=service,
         limit=effective_limit,
+        instance=instance_name,
+        window=window.describe(),
     )
 
 
