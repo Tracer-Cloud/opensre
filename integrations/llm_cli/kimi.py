@@ -1,14 +1,28 @@
-"""Kimi Code CLI adapter (`kimi -p`, non-interactive)."""
+"""Kimi CLI adapter (``kimi -p``, non-interactive).
+
+Two CLIs install a ``kimi`` binary: Kimi Code (``@moonshot-ai/kimi-code``) and the
+retired Python ``kimi-cli`` it replaced. Their one-shot flags and auth stores
+differ, so the adapter classifies the binary from its ``--version`` banner.
+"""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tomllib
+from enum import StrEnum
+from functools import lru_cache
 
+from config.constants.coding_agent import (
+    KIMI_CODE_HOME_ENV,
+    KIMI_MODEL_API_KEY_ENV,
+    KIMI_MODEL_NAME_ENV,
+)
 from integrations._validation_helpers import report_validation_failure
 from integrations.llm_cli.base import CLIInvocation, CLIProbe
 from integrations.llm_cli.binary_resolver import (
@@ -19,6 +33,7 @@ from integrations.llm_cli.binary_resolver import (
 )
 from integrations.llm_cli.binary_resolver import resolve_cli_binary
 from integrations.llm_cli.constants import DEFAULT_EXEC_TIMEOUT_SEC
+from integrations.llm_cli.env_overrides import nonempty_env_values
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
 from integrations.llm_cli.semver_utils import parse_semver_three_part, semver_to_tuple
@@ -26,6 +41,54 @@ from integrations.llm_cli.semver_utils import parse_semver_three_part, semver_to
 logger = logging.getLogger(__name__)
 
 _PROBE_TIMEOUT_SEC = 3.0
+_INSTALL_HINT = "npm i -g @moonshot-ai/kimi-code"
+#: ``opensre doctor`` prints only a probe detail, so the detail carries the command.
+_KIMI_CODE_NOT_LOGGED_IN = "Not logged in. Run: kimi login"
+_LEGACY_MIN_VERSION = "1.40.0"
+#: First kimi-cli release that answers every command with a retirement notice and exit 0.
+_LEGACY_RETIRED_VERSION = "1.52.0"
+#: kimi-cli prints a click banner (``kimi, version 1.51.0``); Kimi Code prints a bare version.
+_LEGACY_VERSION_BANNER = re.compile(r",\s*version\s+(\d+\.\d+\.\d+)")
+
+
+class _KimiCli(StrEnum):
+    """Which CLI the resolved ``kimi`` binary is."""
+
+    KIMI_CODE = "kimi-code"
+    LEGACY = "kimi-cli"
+    RETIRED = "kimi-cli-retired"
+
+
+def _classify_kimi_cli(version_output: str) -> _KimiCli:
+    """Classify a ``kimi --version`` banner; anything but kimi-cli's is Kimi Code."""
+    banner = _LEGACY_VERSION_BANNER.search(version_output)
+    if banner is None:
+        return _KimiCli.KIMI_CODE
+    if semver_to_tuple(banner.group(1)) >= semver_to_tuple(_LEGACY_RETIRED_VERSION):
+        return _KimiCli.RETIRED
+    return _KimiCli.LEGACY
+
+
+@lru_cache(maxsize=8)
+def _probe_kimi_cli(binary_path: str, _mtime_ns: int, _size: int) -> _KimiCli:
+    version_output, version_error = run_version_probe(binary_path, timeout_sec=_PROBE_TIMEOUT_SEC)
+    if version_error:
+        raise RuntimeError(version_error)
+    return _classify_kimi_cli(version_output or "")
+
+
+def _kimi_cli(binary_path: str) -> _KimiCli:
+    """Classify *binary_path*, asking it again only after the file is replaced."""
+    try:
+        stat = os.stat(binary_path)
+    except OSError as exc:
+        raise RuntimeError(f"Kimi CLI is not runnable: `{binary_path}` ({exc})") from exc
+    return _probe_kimi_cli(binary_path, stat.st_mtime_ns, stat.st_size)
+
+
+def _retired_detail(version: str | None) -> str:
+    name = f"kimi-cli {version}" if version else "This kimi-cli"
+    return f"{name} is retired and only prints a notice. Install Kimi Code CLI: {_INSTALL_HINT}"
 
 
 def _classify_kimi_login_status(
@@ -91,9 +154,125 @@ def _check_kimi_auth_fallback() -> tuple[bool | None, str]:
         return None, f"Could not verify auth status: {e}"
 
 
+def _kimi_code_home() -> pathlib.Path:
+    override = os.environ.get(KIMI_CODE_HOME_ENV, "").strip()
+    return pathlib.Path(override).expanduser() if override else pathlib.Path.home() / ".kimi-code"
+
+
+def _kimi_code_providers(home: pathlib.Path) -> list[dict[str, object]]:
+    """Provider tables of Kimi Code's ``config.toml``; ``OSError``/``ValueError`` if unreadable."""
+    config = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+    providers = config.get("providers")
+    if not isinstance(providers, dict):
+        return []
+    return [provider for provider in providers.values() if isinstance(provider, dict)]
+
+
+def _api_key_env_values() -> dict[str, str]:
+    """Process variables that providers name as their key (``api_key_env``), for the run.
+
+    A provider may name any variable, and only ``KIMI_*`` ones reach a CLI
+    subprocess by default.
+    """
+    try:
+        providers = _kimi_code_providers(_kimi_code_home())
+    except (OSError, ValueError):
+        return {}
+    names = (str(provider.get("api_key_env") or "").strip() for provider in providers)
+    return nonempty_env_values(tuple(name for name in names if name))
+
+
+def _env_is_set(name: str) -> bool:
+    return bool(os.environ.get(name, "").strip())
+
+
+def _provider_has_api_key(provider: dict[str, object]) -> bool:
+    """Whether a ``config.toml`` provider names a key in one of the places Kimi Code reads."""
+    if str(provider.get("api_key") or "").strip():
+        return True
+    key_env = str(provider.get("api_key_env") or "").strip()
+    if key_env and _env_is_set(key_env):
+        return True
+    env_table = provider.get("env")
+    return isinstance(env_table, dict) and any(
+        str(name).endswith("_API_KEY") and str(value or "").strip()
+        for name, value in env_table.items()
+    )
+
+
+def _login_token_path(home: pathlib.Path, provider: dict[str, object]) -> pathlib.Path | None:
+    """The file where ``kimi login`` keeps this provider's token, if it keeps one in a file.
+
+    The provider names it as ``oauth.key = "oauth/<name>"`` for ``credentials/<name>.json``.
+    """
+    oauth = provider.get("oauth")
+    if not isinstance(oauth, dict) or oauth.get("storage") != "file":
+        return None
+    name = str(oauth.get("key") or "").removeprefix("oauth/")
+    if not name or "/" in name:
+        return None
+    return home / "credentials" / f"{name}.json"
+
+
+def _holds_login_token(path: pathlib.Path) -> bool:
+    """Kimi Code keeps a rejected login on disk as a token file with an empty ``access_token``."""
+    try:
+        token = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(token, dict) and bool(str(token.get("access_token") or "").strip())
+
+
+def _check_kimi_code_auth() -> tuple[bool | None, str]:
+    """Kimi Code auth from its environment model, then the providers in ``config.toml``.
+
+    Kimi Code has no auth-status command, and unlike kimi-cli it ignores a bare
+    ``KIMI_API_KEY``. A credential kept where this cannot read it (the system
+    keyring, a cloud provider's own chain) yields ``None`` so the run verifies it.
+    """
+    if _env_is_set(KIMI_MODEL_NAME_ENV) and _env_is_set(KIMI_MODEL_API_KEY_ENV):
+        return True, f"Authenticated via {KIMI_MODEL_API_KEY_ENV} environment variable."
+
+    home = _kimi_code_home()
+    try:
+        providers = _kimi_code_providers(home)
+    except FileNotFoundError:
+        return False, _KIMI_CODE_NOT_LOGGED_IN
+    except (OSError, ValueError) as exc:
+        return None, f"Could not read {home / 'config.toml'}: {exc}"
+
+    token_paths = [_login_token_path(home, provider) for provider in providers]
+    if any(path is not None and _holds_login_token(path) for path in token_paths):
+        return True, "Authenticated via kimi login."
+    if any(_provider_has_api_key(provider) for provider in providers):
+        return True, "Authenticated via an API key in config.toml."
+    if all(path is not None for path in token_paths):
+        return False, _KIMI_CODE_NOT_LOGGED_IN
+    return None, "Could not confirm Kimi credentials from config.toml; the run will verify them."
+
+
+def _final_assistant_message(stdout: str) -> str:
+    """The answer in Kimi Code's ``stream-json`` output: one JSON record per line.
+
+    Each model step is an ``assistant`` record, between ``meta`` and ``tool``
+    records; the last one that carries text is the answer.
+    """
+    answer = ""
+    for line in stdout.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("role") != "assistant":
+            continue
+        content = record.get("content")
+        if isinstance(content, str) and content.strip():
+            answer = content
+    return answer
+
+
 def _fallback_kimi_paths() -> list[str]:
-    """Build a list of common install locations for Kimi (uv, cargo, pipx, etc.)."""
-    # Kimi is installed via uv (Python tool) typically
+    """Build a list of common install locations for Kimi (npm, installer, uv, cargo, pipx)."""
     paths = _default_cli_fallback_paths("kimi")
     names = _candidate_binary_names("kimi")
 
@@ -117,6 +296,8 @@ def _fallback_kimi_paths() -> list[str]:
         # On Unix, ~/.local/bin is already in default_cli_fallback_paths.
         # Cargo might not be.
         extra_dirs.append(os.path.expanduser("~/.cargo/bin"))
+    # Kimi Code's own installer targets this directory on every platform.
+    extra_dirs.append(os.path.expanduser("~/.kimi-code/bin"))
 
     for d in extra_dirs:
         for name in names:
@@ -126,14 +307,17 @@ def _fallback_kimi_paths() -> list[str]:
 
 
 class KimiAdapter:
-    """Non-interactive Kimi Code CLI (`kimi -p` with --yolo)."""
+    """Non-interactive Kimi CLI: ``kimi -p`` (Kimi Code) or ``kimi --print`` (kimi-cli).
+
+    Neither is a plain-stdout streamer: Kimi Code answers in JSON records, and
+    kimi-cli prints its final message in one piece.
+    """
 
     name = "kimi"
-    streams_plain_stdout = True
     binary_env_key = "KIMI_BIN"
-    install_hint = "uv tool install --python 3.13 kimi-cli"
+    install_hint = _INSTALL_HINT
     auth_hint = "Run: kimi login"
-    min_version: str | None = "1.40.0"
+    min_version: str | None = None
     default_exec_timeout_sec = DEFAULT_EXEC_TIMEOUT_SEC
 
     def _resolve_binary(self) -> str | None:
@@ -158,15 +342,30 @@ class KimiAdapter:
             )
 
         version = parse_semver_three_part(version_output or "")
+        cli = _classify_kimi_cli(version_output or "")
+        if cli is _KimiCli.RETIRED:
+            return CLIProbe(
+                installed=False,
+                version=version,
+                logged_in=None,
+                bin_path=None,
+                detail=_retired_detail(version),
+            )
+        if cli is _KimiCli.KIMI_CODE:
+            code_logged_in, code_detail = _check_kimi_code_auth()
+            return CLIProbe(
+                installed=True,
+                version=version,
+                logged_in=code_logged_in,
+                bin_path=binary_path,
+                detail=code_detail,
+            )
+
         upgrade_note = ""
-        if (
-            self.min_version
-            and version
-            and semver_to_tuple(version) < semver_to_tuple(self.min_version)
-        ):
+        if version and semver_to_tuple(version) < semver_to_tuple(_LEGACY_MIN_VERSION):
             upgrade_note = (
-                f" Kimi Code CLI {version} is below tested minimum {self.min_version}; "
-                f"upgrade: uv tool upgrade kimi-cli"
+                f" kimi-cli {version} is below tested minimum {_LEGACY_MIN_VERSION} and is "
+                f"no longer maintained; install Kimi Code CLI: {_INSTALL_HINT}"
             )
 
         # First, try 'kimi login status' for native CLI auth probe
@@ -215,10 +414,7 @@ class KimiAdapter:
                 version=None,
                 logged_in=None,
                 bin_path=None,
-                detail=(
-                    "Kimi Code CLI not found. Install with "
-                    "`uv tool install --python 3.13 kimi-cli`."
-                ),
+                detail=f"Kimi Code CLI not found. Install with `{_INSTALL_HINT}`.",
             )
         return self._probe_binary(binary)
 
@@ -234,27 +430,42 @@ class KimiAdapter:
         binary = self._resolve_binary()
         if not binary:
             raise RuntimeError(
-                "Kimi Code CLI not found. Install with "
-                "`uv tool install --python 3.13 kimi-cli` or set KIMI_BIN."
+                f"Kimi Code CLI not found. Install with `{_INSTALL_HINT}` or set KIMI_BIN."
             )
+
+        cli = _kimi_cli(binary)
+        if cli is _KimiCli.RETIRED:
+            raise RuntimeError(_retired_detail(None))
 
         ws = workspace or os.getcwd()
 
-        # Every Kimi CLI invocation is forced into a one-shot, non-interactive mode.
-        # We use --print and --yolo to ensure no interactive prompts block the agent.
-        # Stdin is used via --input-format text to handle large prompts safely.
-        argv: list[str] = [
-            binary,
-            "--print",
-            "--input-format",
-            "text",
-            "--output-format",
-            "text",
-            "--final-message-only",
-            "--yolo",
-            "-w",
-            ws,
-        ]
+        argv: list[str]
+        stdin: str | None
+        env: dict[str, str] | None = None
+        if cli is _KimiCli.KIMI_CODE:
+            # Prompt mode already runs unattended and rejects --yolo. It reads the
+            # prompt only from the option value and works in the process cwd. Its
+            # text output decorates the answer, so ask for JSON records.
+            argv = [binary, "-p", prompt, "--output-format", "stream-json"]
+            stdin = None
+            env = _api_key_env_values() or None
+        else:
+            # Every kimi-cli invocation is forced into a one-shot, non-interactive mode.
+            # We use --print and --yolo to ensure no interactive prompts block the agent.
+            # Stdin is used via --input-format text to handle large prompts safely.
+            argv = [
+                binary,
+                "--print",
+                "--input-format",
+                "text",
+                "--output-format",
+                "text",
+                "--final-message-only",
+                "--yolo",
+                "-w",
+                ws,
+            ]
+            stdin = prompt
 
         resolved_model = (model or "").strip()
         if resolved_model:
@@ -262,13 +473,16 @@ class KimiAdapter:
 
         return CLIInvocation(
             argv=tuple(argv),
-            stdin=prompt,
+            stdin=stdin,
             cwd=ws,
-            env=None,
+            env=env,
             timeout_sec=self.default_exec_timeout_sec,
         )
 
     def parse(self, *, stdout: str, stderr: str, returncode: int) -> str:
+        binary = self._resolve_binary()
+        if binary and _kimi_cli(binary) is _KimiCli.KIMI_CODE:
+            stdout = _final_assistant_message(stdout)
         return require_nonempty_output(stdout, stderr, returncode, self.explain_failure)
 
     def explain_failure(self, *, stdout: str, stderr: str, returncode: int) -> str:
@@ -284,6 +498,8 @@ class KimiAdapter:
             extra = ("Not logged in or model unavailable. Run: kimi login",)
         elif "Error code: 401" in err or "Error code: 401" in out:
             extra = ("API key invalid or expired. Re-authenticate: kimi login",)
+        elif "authorization grant is invalid" in err:
+            extra = ("Kimi login expired or was revoked. Re-authenticate: kimi login",)
 
         return explain_cli_failure(
             exit_label="kimi",

@@ -74,7 +74,7 @@ Each provider has two model roles:
 | xAI Grok Build CLI | `LLM_PROVIDER=grok-cli`<br />`grok login` | Grok Build CLI default (both roles) |
 | Cursor Agent CLI | `LLM_PROVIDER=cursor`<br />`agent login` or `CURSOR_API_KEY` | Cursor CLI default (`CURSOR_MODEL` to override) |
 | OpenCode CLI | `LLM_PROVIDER=opencode`<br />`opencode auth login` or provider API keys | OpenCode configured model (`OPENCODE_MODEL` to override) |
-| Kimi Code CLI | `LLM_PROVIDER=kimi`<br />`kimi login` or `KIMI_API_KEY` | Kimi CLI default (`KIMI_MODEL` to override) |
+| Kimi Code CLI | `LLM_PROVIDER=kimi`<br />`kimi login`, or `KIMI_MODEL_NAME` with `KIMI_MODEL_API_KEY` | Kimi CLI default (`KIMI_MODEL` to override) |
 | Pi CLI (BYOK) | `LLM_PROVIDER=pi`<br />Provider API key env or `pi` → `/login` | Pi configured model (`PI_MODEL` to override; both roles) |
 
   </Tab>
@@ -887,17 +887,30 @@ unset, the binary is resolved from `PATH` and known install locations.
 export LLM_PROVIDER=kimi
 # Authenticate Kimi separately:
 kimi login
-# …or for API-key installs:
-export KIMI_API_KEY=...
+# …or run without a login, from a model and its API key:
+export KIMI_MODEL_NAME=...
+export KIMI_MODEL_API_KEY=...
 # Optional overrides (all blank by default):
 export KIMI_MODEL=
 export KIMI_BIN=
 ```
 
-Requires the Kimi Code CLI (`kimi`). Auth is checked with `kimi login status`,
-then falls back to `KIMI_API_KEY` or keys in `~/.kimi/config.toml` (or
-`KIMI_SHARE_DIR`). If `KIMI_MODEL` is unset, OpenSRE omits the model flag.
-Invocations use non-interactive `kimi --print` / `-p` mode.
+Requires the Kimi Code CLI (`kimi`): `npm i -g @moonshot-ai/kimi-code`. Kimi
+Code has no auth-status command, so OpenSRE reads auth from the token `kimi
+login` stores, a provider API key in `~/.kimi-code/config.toml` (or
+`KIMI_CODE_HOME`), or `KIMI_MODEL_NAME` with `KIMI_MODEL_API_KEY`. Kimi Code
+ignores a bare `KIMI_API_KEY`. If `KIMI_MODEL` is unset, OpenSRE omits the model
+flag; otherwise it must be a model alias from `config.toml`, such as
+`kimi-code/kimi-for-coding`. Invocations use non-interactive `kimi -p` mode.
+
+Kimi Code takes the prompt only as a command-line argument. A prompt larger
+than the operating system allows for one argument (128 KiB on most Linux
+systems) fails with `Argument list too long`.
+
+The older Python `kimi-cli` is retired. Versions 1.40 to 1.51 still run through
+`kimi --print`, with auth from `kimi login status`, `KIMI_API_KEY`, or
+`~/.kimi/config.toml` (or `KIMI_SHARE_DIR`). Version 1.52.0 only prints a
+retirement notice, so OpenSRE reports it as not installed.
 
 </Accordion>
 

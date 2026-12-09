@@ -23,12 +23,22 @@ PI_CODING_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR"
 PI_AGENT_DIR_ENV = "PI_AGENT_DIR"
 PI_CONFIG_DIR_ENV = "PI_CONFIG_DIR"
 
+#: Kimi Code CLI reads ``config.toml`` and its login token from this directory
+#: (default ``~/.kimi-code``).
+KIMI_CODE_HOME_ENV = "KIMI_CODE_HOME"
+#: With both set, Kimi Code runs that model with that key and needs no config file.
+KIMI_MODEL_NAME_ENV = "KIMI_MODEL_NAME"
+KIMI_MODEL_API_KEY_ENV = "KIMI_MODEL_API_KEY"
+
 __all__ = [
     "CODEX_HOME_ENV",
     "CODEX_ISOLATED_HOME_PREFIX",
     "CODING_AGENT_SANDBOX_AGENT",
     "CODING_AGENT_SANDBOX_ENV",
     "CODING_AGENT_SANDBOX_HOST",
+    "KIMI_CODE_HOME_ENV",
+    "KIMI_MODEL_API_KEY_ENV",
+    "KIMI_MODEL_NAME_ENV",
     "PI_AGENT_DIR_ENV",
     "PI_CODING_AGENT_DIR_ENV",
     "PI_CONFIG_DIR_ENV",
