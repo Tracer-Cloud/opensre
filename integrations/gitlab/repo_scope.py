@@ -8,7 +8,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel
 
@@ -50,12 +50,14 @@ def _scope_from_url(value: str, allowed_hosts: frozenset[str]) -> GitlabRepoScop
     if blob_marker in path:
         project, remainder = path.split(blob_marker, 1)
         ref, separator, file_path = remainder.partition("/")
-        project = _clean_project_path(project)
+        project = _clean_project_path(unquote(project))
         if project and ref and separator and file_path:
-            return GitlabRepoScope(project_id=project, ref=ref, file_path=file_path)
+            return GitlabRepoScope(
+                project_id=project, ref=unquote(ref), file_path=unquote(file_path)
+            )
         return None
 
-    project = _clean_project_path(path.split("/-/", 1)[0])
+    project = _clean_project_path(unquote(path.split("/-/", 1)[0]))
     return GitlabRepoScope(project_id=project) if "/" in project else None
 
 

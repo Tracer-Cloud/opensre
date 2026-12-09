@@ -36,6 +36,15 @@ from integrations.gitlab.repo_scope import (
             "read https://gitlab.com/group/project/-/blob/main/runbooks/api.md",
             ("group/project", "main", "runbooks/api.md"),
         ),
+        (
+            "https://gitlab.com/group/%70roject/-/blob/r%C3%A9lease/docs/%E6%97%A5%E5%BF%97.md",
+            ("group/project", "rélease", "docs/日志.md"),
+        ),
+        (
+            "https://gitlab.com/group/project/-/blob/main/docs/A+B%2520C.md",
+            ("group/project", "main", "docs/A+B%20C.md"),
+        ),
+        ("https://gitlab.com/group/%70roject.git", ("group/project", "", "")),
         ("check gitlab:group/subgroup/project", ("group/subgroup/project", "", "")),
     ],
 )

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+from http import HTTPStatus
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
+from integrations.gitlab.repo_scope import apply_gitlab_repo_scope, infer_gitlab_repo_scope
 from integrations.gitlab.tools.gitlab_file_tool import (
     _map_get_gitlab_file_contents,
     get_gitlab_file_contents,
@@ -97,6 +100,56 @@ def test_extract_params_defaults_ref_to_main() -> None:
     )
     params = rt.extract_params(sources)
     assert params["ref"] == "main"
+
+
+@pytest.mark.parametrize(
+    ("url_name", "file_name", "api_name"),
+    [
+        ("incident%20runbook.md", "incident runbook.md", "incident%20runbook.md"),
+        ("A+B%2520C.md", "A+B%20C.md", "A%2BB%2520C.md"),
+    ],
+)
+def test_encoded_blob_url_reads_the_named_file(
+    url_name: str, file_name: str, api_name: str
+) -> None:
+    scope = infer_gitlab_repo_scope(
+        message=f"Read https://gitlab.com/team/project/-/blob/r%C3%A9lease/docs/{url_name}"
+    )
+    assert scope is not None
+    sources = apply_gitlab_repo_scope(
+        {
+            "gitlab": {
+                "base_url": "https://gitlab.com/api/v4",
+                "auth_token": "glpat-test",
+                "connection_verified": True,
+            }
+        },
+        *scope,
+    )
+    tool = _registered_tool()
+    assert tool.is_available(sources)
+
+    def serve_file(request: httpx.Request) -> httpx.Response:
+        assert request.url.raw_path == (
+            f"/api/v4/projects/team%2Fproject/repository/files/docs%2F{api_name}?ref=r%C3%A9lease"
+        ).encode("ascii")
+        return httpx.Response(
+            HTTPStatus.OK,
+            json={
+                "file_path": f"docs/{file_name}",
+                "ref": "rélease",
+                "encoding": "base64",
+                "content": base64.b64encode(b"# Runbook\n").decode("ascii"),
+            },
+        )
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(serve_file)) as client,
+        patch("integrations.gitlab.client.httpx.request", client.request),
+    ):
+        result = tool.run(**tool.extract_params(sources))
+
+    assert result["file"]["content"] == "# Runbook\n"
 
 
 def test_schema_does_not_expose_gitlab_credentials_as_model_inputs() -> None:
