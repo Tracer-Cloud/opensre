@@ -35,7 +35,7 @@ PROMQL_PATH = "/v1/promql"
 #: tries the legacy route first and falls back when it is missing, so one tool
 #: works against either release.
 PROMQL_RANGE_PATH = "/v1/promql/range"
-HEALTH_PATH = "/health"
+HEALTH_PATH = "/v1/health"
 PROBE_SQL = "SELECT 1"
 DEFAULT_PROMQL_STEP_SECONDS = 60
 
@@ -147,7 +147,7 @@ class GreptimeDBClient:
     def probe_access(self) -> ProbeResult:
         """Prove the endpoint is reachable and the credentials authenticate.
 
-        ``GET /health`` only proves transport, so the verdict comes from
+        ``GET /v1/health`` only proves transport, so the verdict comes from
         ``SELECT 1`` through ``/v1/sql`` with the configured auth and ``db``:
         that is exactly what every tool does afterwards. A 404 is called out
         separately because it means the URL is wrong, not the credentials.
@@ -157,7 +157,7 @@ class GreptimeDBClient:
         try:
             client = self._get_client()
             health = client.get(f"{endpoint}{HEALTH_PATH}", headers=self._headers())
-            # Older builds may not expose /health; the SQL probe decides anyway.
+            # Older builds may not expose /v1/health; the SQL probe decides anyway.
             if health.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
                 return ProbeResult.failed(
                     "GreptimeDB health check failed: "

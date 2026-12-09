@@ -157,7 +157,7 @@ def _v1_server(**extra: Any) -> Handler:
 
     def _handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/health":
+        if path == "/v1/health":
             return httpx.Response(HTTPStatus.OK, json={})
         if path == SQL_PATH:
             if request.content == b"sql=SELECT+1":
@@ -431,7 +431,7 @@ def test_probe_rejects_a_200_that_is_not_a_select_one_result(body: Any) -> None:
 @pytest.mark.parametrize("value", [1, "1", 1.0])
 def test_probe_passes_on_a_real_select_one_result(value: Any) -> None:
     def _ok(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/health":
+        if request.url.path == "/v1/health":
             return httpx.Response(HTTPStatus.OK, json={})
         return _json(
             HTTPStatus.OK,
@@ -457,13 +457,13 @@ def test_probe_passes_on_select_1() -> None:
     probe = client.probe_access()
     assert probe.status is ProbeStatus.PASSED
     assert "SELECT 1 ok, db=prod" in probe.detail
-    assert [r.url.path for r in sent] == ["/health", SQL_PATH]
+    assert [r.url.path for r in sent] == ["/v1/health", SQL_PATH]
     assert sent[1].content == b"sql=SELECT+1"
 
 
 def test_probe_tolerates_a_missing_health_route() -> None:
     def _no_health(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/health":
+        if request.url.path == "/v1/health":
             return httpx.Response(HTTPStatus.NOT_FOUND)
         return _json(HTTPStatus.OK, SELECT_ONE)
 
@@ -494,14 +494,14 @@ def test_probe_distinguishes_a_wrong_url_on_404() -> None:
 
 def test_probe_fails_fast_on_an_unhealthy_server() -> None:
     def _down(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/health":
+        if request.url.path == "/v1/health":
             return httpx.Response(HTTPStatus.INTERNAL_SERVER_ERROR, text="starting")
         raise AssertionError("SQL probe must not run after a 5xx health check")
 
     client, sent = _client(_down)
     probe = client.probe_access()
     assert probe.status is ProbeStatus.FAILED and "HTTP 500: starting" in probe.detail
-    assert [r.url.path for r in sent] == ["/health"]
+    assert [r.url.path for r in sent] == ["/v1/health"]
 
 
 def test_probe_reports_transport_failure_without_dumping_details() -> None:
