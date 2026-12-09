@@ -41,10 +41,13 @@ def _provider_settings(provider: ProviderOption) -> dict[str, str]:
     return values
 
 
-def _connect_cli(provider: ProviderOption, console: Console) -> AuthSetupResult:
+def _connect_cli(
+    provider: ProviderOption, console: Console, *, open_browser: bool
+) -> AuthSetupResult:
     if provider.adapter_factory is None:
         raise AuthSetupError(f"No CLI adapter is registered for {provider.label}.")
     adapter = provider.adapter_factory()
+    login_attempted = False
     while True:
         probe = adapter.detect()
         if probe.installed and probe.logged_in is not False:
@@ -69,6 +72,21 @@ def _connect_cli(provider: ProviderOption, console: Console) -> AuthSetupResult:
         hint = adapter.auth_hint if probe.installed else adapter.install_hint
         if not repl_tty_interactive():
             raise AuthSetupError(f"{probe.detail} {hint}")
+        login = getattr(adapter, "login", None)
+        if probe.installed and probe.logged_in is False and callable(login):
+            if not open_browser:
+                raise AuthSetupError(
+                    f"{probe.detail} {hint}. Automatic sign-in can open a browser. "
+                    "Allow browser opening or sign in with the vendor CLI."
+                )
+            if not login_attempted:
+                login_attempted = True
+                console.print(f"{probe.detail}\nStarting {provider.label} sign-in.", markup=False)
+                try:
+                    login()
+                except (OSError, RuntimeError) as exc:
+                    raise AuthSetupError(str(exc)) from exc
+                continue
         console.print(f"{probe.detail}\n{hint}", markup=False)
         if (
             repl_choose_one(
@@ -171,7 +189,7 @@ def connect_provider(
             elif not provider.models:
                 save_models(provider.value, [(check_model, check_model)])
         elif profile.kind == "cli":
-            result = _connect_cli(provider, console)
+            result = _connect_cli(provider, console, open_browser=open_browser)
         else:
             if profile.kind == "host":
                 previous[provider.api_key_env] = os.environ.get(provider.api_key_env)

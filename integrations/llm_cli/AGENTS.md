@@ -21,7 +21,7 @@ Use this package when adding a new **non-interactive** LLM that shells out to a 
 | `text.py`            | `flatten_messages_to_prompt` for stdin from chat-style payloads.                            |
 | `codex.py`           | Reference adapter: binary resolution, `codex exec`, `--version`, and opt-in-only `login status` probing. |
 | `opencode.py`        | Multi-provider CLI: `--version`, then `opencode auth list` (see `_parse_opencode_auth_list_output`). |
-| `kimi.py`            | Two CLIs ship a `kimi` binary, told apart by the `--version` banner. Kimi Code: `kimi -p <prompt> --output-format stream-json` (prompt in argv because it reads no stdin; text mode decorates the answer), auth from the login token or provider keys in `config.toml` under `KIMI_CODE_HOME`, or `KIMI_MODEL_NAME` + `KIMI_MODEL_API_KEY`. Retired kimi-cli: `kimi --print`, `kimi login status`, then env/config.toml fallback. |
+| `kimi.py`            | Kimi Code only: `kimi -p <prompt> --output-format stream-json` (prompt in argv because it reads no stdin; text mode decorates the answer). `login()` starts the CLI's OAuth device flow; auth detection reads its file token or provider keys under `KIMI_CODE_HOME`, or `KIMI_MODEL_NAME` + `KIMI_MODEL_API_KEY`. |
 | `copilot.py`         | Piped-prompt path: `--version`, then env tokens, then `gh auth status` (and `--hostname` when `COPILOT_GH_HOST` / `GH_HOST` targets a non-default host); otherwise `logged_in=None`. Plaintext `$COPILOT_HOME/config.json` is not inspected. No OS keychain probes. |
 | `pi_cli.py`          | Pi CLI (pi.dev, BYOK multi-provider) `pi -p` print mode: `--version`, then state-based auth (provider API key in env, else `~/.pi/agent/auth.json` from `/login`) — Pi has no non-interactive auth-status command. Provider keys forwarded via `CLIInvocation.env` (`PI_PROVIDER_ENV_KEYS`), never the blanket prefix. |
 | `grok_cli.py`        | xAI Grok Build CLI (`grok -p --output-format plain`): `--version`, then `grok models` (~0.5 s, no LLM call) to classify auth — looks for "You are logged in" / "logged in with" in output. `XAI_API_KEY` env promotes to authenticated as a headless/CI fallback even when the probe result is unclear. `XAI_API_KEY` forwarded only via `CLIInvocation.env` (`XAI_CLI_ENV_KEYS`), never the blanket prefix. Never passes `--always-approve`. |
@@ -55,7 +55,8 @@ Notes:
 
 ## Conventions
 
-- **No TTY**: invocation must be suitable for `subprocess.run` without an interactive session.
+- **No TTY for prompts**: invocation must be suitable for `subprocess.run` without an interactive session.
+- **Interactive setup**: an adapter may expose `login()` for its vendor OAuth flow. The connection service calls it once, only in a TTY when an installed CLI reports `logged_in=False` and browser opening is allowed, then probes again.
 - **Probe vs run**: `detect()` is cheap; `CLIBackedLLMClient.invoke` probes again before exec so missing auth fails fast with a clear error.
 - **Structured output**: `CLIBackedLLMClient.with_structured_output` delegates to `StructuredOutputClient` (JSON-in-prompt), same pattern as API clients.
 - **Optional model envs**: use `<PROVIDER>_MODEL` (see [Per-provider env vars](#per-provider-env-vars-required-for-every-new-cli)); always optional—if unset, rely on vendor CLI defaults.
@@ -110,14 +111,9 @@ counts so detection matches the CLI (do not infer auth from the JSON file alone)
 ``~/.kimi-code/config.toml`` (or `KIMI_CODE_HOME`) for its login token (`oauth.key = "oauth/<name>"` is
 ``credentials/<name>.json``) or an API key. Kimi Code ignores a bare `KIMI_API_KEY`. A rejected login
 stays on disk as a token file with an empty `access_token`, and a keyring-stored login cannot be read
-at all (`logged_in=None`), so do not infer auth from the file's presence or absence alone.
-
-**kimi-cli** (retired; 1.52.0 answers every command with a notice and exit 0) uses `kimi login status`
-after `--version`, then `_check_kimi_auth_fallback()` when the
-CLI did not positively confirm auth (`logged_in` not `True`): check `KIMI_API_KEY`, then API keys in
-``~/.kimi/config.toml`` (or `KIMI_SHARE_DIR`). API-key-only installs may omit “logged in” phrasing in
-`login status`, so the fallback mirrors real usage. The same fallback runs when `login status` times
-out or fails to spawn (`logged_in=None`), so a configured API key still counts as authenticated.
+at all (`logged_in=None`), so do not infer auth from the file's presence or absence alone. Kimi Code owns
+token refresh and subscription quota. `KimiAdapter.login()` runs `kimi login` with the terminal attached;
+the connection service probes again after it returns.
 
 ## Subprocess environment allowlist
 
@@ -131,7 +127,7 @@ Shared HTTP/API overrides live in `env_overrides.py`: use `nonempty_env_values(.
 or `COPILOT_CLI_ENV_KEYS` (Copilot CLI credential envs: `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`) plus `COPILOT_CLI_CONFIG_ENV_KEYS` (`COPILOT_HOME`, `COPILOT_MODEL`, `COPILOT_GH_HOST`, `GH_HOST`).
 Extend those tuples when you add a matching API-key env to `LLMSettings`.
 
-**Kimi** does not use those tuples today: OAuth/API material is covered by forwarding any `KIMI_*` keys via `_SAFE_SUBPROCESS_ENV_PREFIXES`. A Kimi Code provider can name any variable as its key (`api_key_env` in `config.toml`), so `KimiAdapter.build()` forwards exactly those variables through `CLIInvocation.env`; for kimi-cli it uses `CLIInvocation(env=None)`.
+**Kimi** does not use those tuples today: OAuth/API material is covered by forwarding any `KIMI_*` keys via `_SAFE_SUBPROCESS_ENV_PREFIXES`. A Kimi Code provider can name any variable as its key (`api_key_env` in `config.toml`), so `KimiAdapter.build()` forwards exactly those variables through `CLIInvocation.env`.
 
 The current prefix allowlist includes `CODEX_`, `CURSOR_`, `CLAUDE_`, `OPENCODE_`, `KIMI_`, and locale keys (`LC_`). `COPILOT_` is deliberately NOT a prefix entry — `COPILOT_GITHUB_TOKEN` is a GitHub PAT, and a blanket prefix would leak it into every other CLI subprocess; the Copilot adapter forwards every Copilot-scoped env via its own `CLIInvocation.env` instead (see `COPILOT_CLI_ENV_KEYS` / `COPILOT_CLI_CONFIG_ENV_KEYS` in `env_overrides.py`).
 

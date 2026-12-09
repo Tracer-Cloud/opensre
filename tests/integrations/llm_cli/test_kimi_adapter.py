@@ -1,4 +1,4 @@
-"""Tests for the Kimi CLI adapter (Kimi Code and the retired kimi-cli)."""
+"""Tests for the Kimi Code CLI adapter."""
 
 from __future__ import annotations
 
@@ -11,22 +11,17 @@ import pytest
 
 from integrations.llm_cli.auth_check import check_cli_auth
 from integrations.llm_cli.base import CLIProbe
-from integrations.llm_cli.kimi import KimiAdapter, _classify_kimi_cli, _kimi_cli, _KimiCli
+from integrations.llm_cli.kimi import KimiAdapter
 from integrations.llm_cli.runner import CLIBackedLLMClient
-from tests.integrations.llm_cli.testing_helpers import write_fake_runnable_cli_bin
 
-# Version banners captured from the real CLIs.
+# Version banner captured from Kimi Code.
 _KIMI_CODE_VERSION = "2.9.1\n"
-_LEGACY_VERSION = "kimi, version 1.40.0\n"
-_RETIRED_VERSION = (
-    "kimi, version 1.52.0\n"
-    "kimi-cli is no longer maintained. Please use the new Kimi Code CLI. "
-    "Install: curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash\n"
-)
 # What ``kimi login`` writes: the token itself lands in ``credentials/kimi-code.json``.
 _LOGIN_TOKEN = '{"access_token": "at", "refresh_token": "rt", "expires_at": 1796765153}'
 # What Kimi Code leaves in that file after the server rejects the stored login.
 _REJECTED_LOGIN_TOKEN = '{"access_token": "", "refresh_token": "", "expires_at": 0}'
+# An expired access token remains usable when Kimi Code can refresh it.
+_REFRESHABLE_LOGIN_TOKEN = '{"access_token": "expired", "refresh_token": "rt", "expires_at": 1}'
 _OAUTH_FILE_PROVIDER = (
     '[providers."managed:kimi-code"]\napi_key = ""\n'
     '[providers."managed:kimi-code".oauth]\nstorage = "file"\nkey = "oauth/kimi-code"\n'
@@ -77,10 +72,6 @@ def _proc(stdout: str, returncode: int = 0) -> MagicMock:
     return m
 
 
-def _version_proc() -> MagicMock:
-    return _proc(_LEGACY_VERSION)
-
-
 def _write_home(home: Path, files: dict[str, str]) -> None:
     for relative, content in files.items():
         path = home / relative
@@ -97,21 +88,6 @@ def _version_only(version_output: str) -> object:
         raise AssertionError(f"Unexpected call: {args}")
 
     return side_effect
-
-
-@pytest.mark.parametrize(
-    ("version_output", "expected"),
-    [
-        ("0.38.0\n", _KimiCli.KIMI_CODE),
-        (_KIMI_CODE_VERSION, _KimiCli.KIMI_CODE),
-        ("2.10.0-canary.20261208020426-ea66aaf\n", _KimiCli.KIMI_CODE),
-        (_LEGACY_VERSION, _KimiCli.LEGACY),
-        ("kimi, version 1.51.0\n", _KimiCli.LEGACY),
-        (_RETIRED_VERSION, _KimiCli.RETIRED),
-    ],
-)
-def test_classify_kimi_cli_from_version_banner(version_output: str, expected: _KimiCli) -> None:
-    assert _classify_kimi_cli(version_output) is expected
 
 
 @patch("integrations.llm_cli.kimi.subprocess.run")
@@ -132,7 +108,9 @@ def test_detect_kimi_code_reads_stored_login_without_login_status(
     assert probe.installed is True
     assert probe.logged_in is True
     assert probe.version == "2.9.1"
-    assert probe.detail == "Authenticated via kimi login."
+    assert probe.detail == (
+        "Authenticated via Kimi Code OAuth. Kimi Code manages subscription quota and token refresh."
+    )
 
 
 @pytest.mark.parametrize(
@@ -147,6 +125,15 @@ def test_detect_kimi_code_reads_stored_login_without_login_status(
             },
             {},
             False,
+        ),
+        # Kimi Code refreshes an expired access token with its refresh token.
+        (
+            {
+                "config.toml": _OAUTH_FILE_PROVIDER,
+                "credentials/kimi-code.json": _REFRESHABLE_LOGIN_TOKEN,
+            },
+            {},
+            True,
         ),
         # A token left by another login does not sign this provider in.
         (
@@ -165,7 +152,7 @@ def test_detect_kimi_code_reads_stored_login_without_login_status(
         # Without a config file, Kimi Code takes a model and its key from the environment.
         ({}, {"KIMI_MODEL_NAME": "kimi-k2", "KIMI_MODEL_API_KEY": "sk-env"}, True),
         ({}, {"KIMI_MODEL_NAME": "kimi-k2"}, False),
-        # Only kimi-cli reads a bare KIMI_API_KEY; Kimi Code ignores it.
+        # A bare KIMI_API_KEY does not configure Kimi Code.
         ({}, {"KIMI_API_KEY": "sk-env"}, False),
         # A keyring-stored login cannot be read here, so the run has to verify it.
         (
@@ -216,198 +203,24 @@ def test_doctor_detail_for_logged_out_kimi_code_names_the_login_command(
 
 @patch("integrations.llm_cli.kimi.subprocess.run")
 @patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
-def test_detect_retired_kimi_cli_is_not_usable(_mock_which: MagicMock, mock_run: MagicMock) -> None:
-    """kimi-cli 1.52.0 exits 0 with a notice for every command, prompts included."""
-    mock_run.side_effect = _version_only(_RETIRED_VERSION)
-
-    probe = KimiAdapter().detect()
-
-    assert probe.installed is False
-    assert probe.bin_path is None
-    assert "kimi-cli 1.52.0 is retired" in probe.detail
-    # ``opensre doctor`` prints only the probe detail, so the detail carries the command.
-    assert KimiAdapter.install_hint in probe.detail
-
-
-def _login_status_logged_in_proc() -> MagicMock:
-    """Mock response for 'kimi login status' when logged in."""
-    m = MagicMock()
-    m.returncode = 0
-    m.stdout = "You are logged in.\n"
-    m.stderr = ""
-    return m
-
-
-@patch("integrations.llm_cli.kimi.subprocess.run")
-@patch("integrations.llm_cli.binary_resolver.shutil.which")
-def test_detect_path_binary_logged_in_env(mock_which: MagicMock, mock_run: MagicMock) -> None:
-    mock_which.return_value = "/usr/bin/kimi"
-
-    def side_effect(args: list[str], **kwargs: object) -> MagicMock:
-        if len(args) >= 2 and args[1] == "--version":
-            return _version_proc()
-        elif len(args) >= 3 and args[1] == "login" and args[2] == "status":
-            return _login_status_logged_in_proc()
-        raise AssertionError(f"Unexpected call: {args}")
-
-    mock_run.side_effect = side_effect
-    with patch.dict(os.environ, {"KIMI_API_KEY": "sk-test"}, clear=False):
-        probe = KimiAdapter().detect()
-
-    assert probe.installed is True
-    assert probe.logged_in is True
-    assert probe.bin_path == "/usr/bin/kimi"
-    assert probe.version == "1.40.0"
-
-
-@patch("integrations.llm_cli.kimi.subprocess.run")
-@patch("integrations.llm_cli.binary_resolver.shutil.which")
-def test_detect_min_version_enforcement(mock_which: MagicMock, mock_run: MagicMock) -> None:
-    mock_which.return_value = "/usr/bin/kimi"
-
-    def side_effect(args: list[str], **kwargs: object) -> MagicMock:
-        if len(args) >= 2 and args[1] == "--version":
-            m = MagicMock()
-            m.returncode = 0
-            m.stdout = "kimi, version 1.39.0\n"
-            m.stderr = ""
-            return m
-        elif len(args) >= 3 and args[1] == "login" and args[2] == "status":
-            # When version is below minimum, login status might still succeed
-            m = MagicMock()
-            m.returncode = 0
-            m.stdout = "You are logged in.\n"
-            m.stderr = ""
-            return m
-        raise AssertionError(f"Unexpected call: {args}")
-
-    mock_run.side_effect = side_effect
-
-    with patch.dict(os.environ, {}, clear=True):
-        probe = KimiAdapter().detect()
-
-    assert probe.installed is True
-    assert probe.version == "1.39.0"
-    # ``uv tool upgrade kimi-cli`` now installs the retired 1.52.0 build.
-    assert "below tested minimum 1.40.0" in probe.detail
-    assert KimiAdapter.install_hint in probe.detail
-    assert "uv tool upgrade" not in probe.detail
-
-
-@patch("integrations.llm_cli.kimi.pathlib.Path.exists", return_value=False)
-@patch("integrations.llm_cli.kimi.subprocess.run")
-@patch("integrations.llm_cli.binary_resolver.shutil.which")
-def test_detect_missing_config_not_logged_in(
-    mock_which: MagicMock, mock_run: MagicMock, _mock_exists: MagicMock
+def test_login_starts_the_kimi_code_oauth_device_flow(
+    _mock_which: MagicMock, mock_run: MagicMock, tmp_path: Path
 ) -> None:
-    mock_which.return_value = "/usr/bin/kimi"
+    mock_run.return_value = _proc("")
 
-    def side_effect(args: list[str], **kwargs: object) -> MagicMock:
-        if len(args) >= 2 and args[1] == "--version":
-            return _version_proc()
-        elif len(args) >= 3 and args[1] == "login" and args[2] == "status":
-            # Not logged in case
-            m = MagicMock()
-            m.returncode = 1
-            m.stdout = ""
-            m.stderr = "Not logged in."
-            return m
-        raise AssertionError(f"Unexpected call: {args}")
+    with patch.dict(os.environ, {"KIMI_CODE_HOME": str(tmp_path)}, clear=True):
+        KimiAdapter().login()
 
-    mock_run.side_effect = side_effect
-
-    with patch.dict(os.environ, {}, clear=True):
-        probe = KimiAdapter().detect()
-
-    assert probe.installed is True
-    assert probe.logged_in is False
+    args, kwargs = mock_run.call_args
+    assert args[0] == ["/usr/bin/kimi", "login"]
+    assert kwargs["env"]["KIMI_CODE_HOME"] == str(tmp_path)
+    assert "capture_output" not in kwargs
+    assert "input" not in kwargs
 
 
-@patch("integrations.llm_cli.kimi.subprocess.run")
-@patch("integrations.llm_cli.binary_resolver.shutil.which")
-def test_detect_login_status_not_logged_in_uses_api_key_fallback(
-    mock_which: MagicMock, mock_run: MagicMock
-) -> None:
-    """When kimi login status reports not logged in, check KIMI_API_KEY fallback."""
-    mock_which.return_value = "/usr/bin/kimi"
-
-    def side_effect(args: list[str], **kwargs: object) -> MagicMock:
-        if len(args) >= 2 and args[1] == "--version":
-            return _version_proc()
-        if len(args) >= 3 and args[1] == "login" and args[2] == "status":
-            m = MagicMock()
-            m.returncode = 1
-            m.stdout = ""
-            m.stderr = "Not logged in."
-            return m
-        raise AssertionError(f"Unexpected call: {args}")
-
-    mock_run.side_effect = side_effect
-
-    with patch.dict(os.environ, {"KIMI_API_KEY": "  sk-test  "}, clear=True):
-        probe = KimiAdapter().detect()
-
-    assert probe.installed is True
-    assert probe.logged_in is True
-    assert "KIMI_API_KEY" in probe.detail
-    assert mock_run.call_args_list[0].args[0] == ["/usr/bin/kimi", "--version"]
-    assert mock_run.call_args_list[1].args[0] == ["/usr/bin/kimi", "login", "status"]
-
-
-@patch("integrations.llm_cli.kimi.pathlib.Path.read_text")
-@patch("integrations.llm_cli.kimi.pathlib.Path.exists", return_value=True)
-@patch("integrations.llm_cli.kimi.subprocess.run")
-@patch("integrations.llm_cli.binary_resolver.shutil.which")
-def test_detect_login_status_unavailable_uses_config_fallback(
-    mock_which: MagicMock,
-    mock_run: MagicMock,
-    _mock_exists: MagicMock,
-    mock_read_text: MagicMock,
-) -> None:
-    mock_which.return_value = "/usr/bin/kimi"
-    mock_read_text.return_value = '[providers.moonshot]\napi_key = "sk-config"\n'
-
-    def side_effect(args: list[str], **kwargs: object) -> MagicMock:
-        if len(args) >= 2 and args[1] == "--version":
-            return _version_proc()
-        if len(args) >= 3 and args[1] == "login" and args[2] == "status":
-            m = MagicMock()
-            m.returncode = 2
-            m.stdout = ""
-            m.stderr = "unknown command: login"
-            return m
-        raise AssertionError(f"Unexpected call: {args}")
-
-    mock_run.side_effect = side_effect
-
-    with patch.dict(os.environ, {}, clear=True):
-        probe = KimiAdapter().detect()
-
-    assert probe.installed is True
-    assert probe.logged_in is True
-    assert "config.toml" in probe.detail
-
-
-@patch("integrations.llm_cli.kimi._kimi_cli", return_value=_KimiCli.LEGACY)
-@patch(
-    "integrations.llm_cli.binary_resolver.shutil.which",
-    return_value="/usr/bin/kimi",
-)
-def test_build_adds_model_flag_and_yolo(mock_which: MagicMock, _mock_cli: MagicMock) -> None:
-    inv = KimiAdapter().build(prompt="p", model="kimi-k2.5", workspace="")
-    assert inv.stdin == "p"
-    assert "--yolo" in inv.argv
-    assert "--print" in inv.argv
-    assert "-m" in inv.argv
-    idx = inv.argv.index("-m")
-    assert inv.argv[idx + 1] == "kimi-k2.5"
-    mock_which.assert_called()
-
-
-@patch("integrations.llm_cli.kimi._kimi_cli", return_value=_KimiCli.KIMI_CODE)
 @patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
 def test_build_kimi_code_passes_the_prompt_as_the_option_value(
-    _mock_which: MagicMock, _mock_cli: MagicMock
+    _mock_which: MagicMock,
 ) -> None:
     """Kimi Code rejects ``--print``, ``-w`` and ``--prompt`` with ``--yolo``, and reads no stdin."""
     inv = KimiAdapter().build(prompt="-starts with a dash", model="kimi-code/k3", workspace="/ws")
@@ -434,37 +247,6 @@ def test_parse_kimi_code_returns_the_final_assistant_message() -> None:
         adapter.parse(stdout=_STREAM_JSON_RECORDS.splitlines()[0], stderr="", returncode=0)
 
 
-# Kimi Code 0.38.0 with ``KIMI_CODE_LEGACY_FLAG`` set uses its older print path, which
-# writes no opening version record.
-_STREAM_JSON_RECORDS_WITHOUT_VERSION = "".join(_STREAM_JSON_RECORDS.splitlines(keepends=True)[1:])
-# A tool call as OpenSRE asks a CLI model to write it; kimi-cli prints it as the plain answer.
-_PLAIN_TOOL_CALL = '{"tool_calls": [{"id": "c1", "name": "list_files", "input": {"path": "."}}]}'
-# Plain kimi-cli answers that look like one of Kimi Code's records.
-_PLAIN_JSON_WITH_A_ROLE = '{"role": "admin", "name": "Alice"}'
-_PLAIN_JSON_LIKE_AN_ASSISTANT_RECORD = '{"role": "assistant", "content": "x"}'
-
-
-@pytest.mark.parametrize("installed_now", [_KimiCli.KIMI_CODE, _KimiCli.LEGACY])
-@pytest.mark.parametrize(
-    ("stdout", "expected"),
-    [
-        (_STREAM_JSON_RECORDS, _FINAL_ANSWER),
-        (_STREAM_JSON_RECORDS_WITHOUT_VERSION, _FINAL_ANSWER),
-        ("  hello world  \n", "hello world"),
-        (_PLAIN_TOOL_CALL + "\n", _PLAIN_TOOL_CALL),
-        (_PLAIN_JSON_WITH_A_ROLE + "\n", _PLAIN_JSON_WITH_A_ROLE),
-        (_PLAIN_JSON_LIKE_AN_ASSISTANT_RECORD + "\n", _PLAIN_JSON_LIKE_AN_ASSISTANT_RECORD),
-    ],
-)
-@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
-def test_parse_reads_the_output_of_the_cli_that_ran_not_the_one_installed_now(
-    _mock_which: MagicMock, stdout: str, expected: str, installed_now: _KimiCli
-) -> None:
-    """The ``kimi`` binary can be replaced by the other CLI while a prompt runs."""
-    with patch("integrations.llm_cli.kimi._kimi_cli", return_value=installed_now):
-        assert KimiAdapter().parse(stdout=stdout, stderr="", returncode=0) == expected
-
-
 def _stream_kimi_code_run(mock_run: MagicMock) -> list[str]:
     """Send a prompt through the runner to a fake Kimi Code subprocess that prints records."""
     mock_run.return_value = MagicMock(returncode=0, stdout=_STREAM_JSON_RECORDS, stderr="")
@@ -481,19 +263,17 @@ def _stream_kimi_code_run(mock_run: MagicMock) -> list[str]:
 
 
 @patch("integrations.llm_cli.runner.subprocess.run")
-@patch("integrations.llm_cli.kimi._kimi_cli", return_value=_KimiCli.KIMI_CODE)
 @patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
 def test_streaming_a_kimi_code_run_yields_the_answer_not_its_records(
-    _mock_which: MagicMock, _mock_cli: MagicMock, mock_run: MagicMock
+    _mock_which: MagicMock, mock_run: MagicMock
 ) -> None:
     assert _stream_kimi_code_run(mock_run) == [_FINAL_ANSWER]
 
 
 @patch("integrations.llm_cli.runner.subprocess.run")
-@patch("integrations.llm_cli.kimi._kimi_cli", return_value=_KimiCli.KIMI_CODE)
 @patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
 def test_kimi_code_run_receives_the_key_variable_its_provider_names(
-    _mock_which: MagicMock, _mock_cli: MagicMock, mock_run: MagicMock, tmp_path: Path
+    _mock_which: MagicMock, mock_run: MagicMock, tmp_path: Path
 ) -> None:
     """Only ``KIMI_*`` variables reach CLI subprocesses, but ``api_key_env`` may name any."""
     _write_home(tmp_path, {"config.toml": '[providers.p]\napi_key_env = "MY_KIMI_KEY"\n'})
@@ -505,29 +285,6 @@ def test_kimi_code_run_receives_the_key_variable_its_provider_names(
     child_env = mock_run.call_args.kwargs["env"]
     assert child_env["MY_KIMI_KEY"] == "sk-env"
     assert "OPENAI_API_KEY" not in child_env
-
-
-@patch("integrations.llm_cli.kimi._kimi_cli", return_value=_KimiCli.RETIRED)
-@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
-def test_build_refuses_the_retired_kimi_cli(_mock_which: MagicMock, _mock_cli: MagicMock) -> None:
-    with pytest.raises(RuntimeError, match="retired"):
-        KimiAdapter().build(prompt="p", model=None, workspace="")
-
-
-@patch("integrations.llm_cli.kimi.run_version_probe")
-def test_replacing_the_binary_switches_the_invocation(
-    mock_version: MagicMock, tmp_path: Path
-) -> None:
-    """A long-lived process must not keep kimi-cli flags after Kimi Code replaces it."""
-    binary = write_fake_runnable_cli_bin(tmp_path, "kimi")
-    mock_version.side_effect = [(_LEGACY_VERSION, None), (_KIMI_CODE_VERSION, None)]
-
-    assert _kimi_cli(str(binary)) is _KimiCli.LEGACY
-    assert _kimi_cli(str(binary)) is _KimiCli.LEGACY
-    assert mock_version.call_count == 1
-
-    binary.write_bytes(b"replaced by another install")
-    assert _kimi_cli(str(binary)) is _KimiCli.KIMI_CODE
 
 
 def test_kimi_cli_registry_entry() -> None:
@@ -553,8 +310,8 @@ def test_cli_backed_client_invoke_forwards_kimi_env(mock_run: MagicMock) -> None
         detail="ok",
     )
     mock_adapter.build.return_value = MagicMock(
-        argv=["/usr/bin/kimi", "--print", "--yolo"],
-        stdin="hello",
+        argv=["/usr/bin/kimi", "-p", "hello", "--output-format", "stream-json"],
+        stdin=None,
         cwd="/tmp",
         env=None,
         timeout_sec=30.0,
@@ -605,8 +362,8 @@ def test_cli_backed_client_retries_on_ex_tempfail(
         detail="ok",
     )
     mock_adapter.build.return_value = MagicMock(
-        argv=["/usr/bin/kimi", "--print", "--yolo"],
-        stdin="hello",
+        argv=["/usr/bin/kimi", "-p", "hello", "--output-format", "stream-json"],
+        stdin=None,
         cwd="/tmp",
         env=None,
         timeout_sec=30.0,
@@ -650,8 +407,8 @@ def test_cli_backed_client_raises_after_all_tempfail_retries(
         detail="ok",
     )
     mock_adapter.build.return_value = MagicMock(
-        argv=["/usr/bin/kimi", "--print", "--yolo"],
-        stdin="hello",
+        argv=["/usr/bin/kimi", "-p", "hello", "--output-format", "stream-json"],
+        stdin=None,
         cwd="/tmp",
         env=None,
         timeout_sec=30.0,
@@ -676,11 +433,8 @@ def test_cli_backed_client_raises_after_all_tempfail_retries(
 def test_parse_and_explain_failure() -> None:
     adapter = KimiAdapter()
 
-    # Test parse
-    assert adapter.parse(stdout="  hello world  \n", stderr="", returncode=0) == "hello world"
-
-    import pytest
-
+    with pytest.raises(RuntimeError, match="empty output"):
+        adapter.parse(stdout="plain text is not Kimi Code stream-json", stderr="", returncode=0)
     with pytest.raises(RuntimeError, match="empty output"):
         adapter.parse(stdout="  ", stderr="", returncode=0)
 
@@ -730,8 +484,8 @@ def test_cli_backed_client_exit_75_raises_cli_timeout_error(mock_run: MagicMock)
         installed=True, bin_path="/usr/bin/kimi", logged_in=True, detail="ok"
     )
     mock_adapter.build.return_value = MagicMock(
-        argv=["/usr/bin/kimi", "--print", "--yolo"],
-        stdin="hello",
+        argv=["/usr/bin/kimi", "-p", "hello", "--output-format", "stream-json"],
+        stdin=None,
         cwd="/tmp",
         env=None,
         timeout_sec=30.0,

@@ -473,6 +473,33 @@ def test_run_cli_llm_onboarding_repick_when_not_logged_in(monkeypatch) -> None:
     assert result == "repick"
 
 
+def test_run_cli_llm_onboarding_starts_vendor_oauth(monkeypatch) -> None:
+    adapter = MagicMock()
+    adapter.name = "kimi"
+    adapter.binary_env_key = "KIMI_BIN"
+    adapter.install_hint = "npm i -g @moonshot-ai/kimi-code"
+    adapter.auth_hint = "Run: kimi login"
+    adapter.detect.side_effect = [
+        MagicMock(installed=True, logged_in=False, detail="Not logged in."),
+        MagicMock(installed=True, logged_in=True, detail="OAuth login stored."),
+    ]
+    provider = MagicMock()
+    provider.label = "Kimi Code CLI"
+    provider.adapter_factory = lambda: adapter
+    choices = []
+
+    def choose(_title, options, **_kwargs):
+        choices.extend(options)
+        return "login"
+
+    monkeypatch.setattr(flow, "choose", choose)
+
+    assert flow._run_cli_llm_onboarding(provider) == "ok"
+    adapter.login.assert_called_once_with()
+    assert choices[0].value == "login"
+    assert adapter.detect.call_count == 2
+
+
 def test_run_cli_llm_onboarding_ok_after_login_retry(monkeypatch) -> None:
     adapter = MagicMock()
     adapter.name = "codex"

@@ -302,12 +302,6 @@ CASES: tuple[MigrationCase, ...] = (
         "daily_update",
         "summarize_highlights",
     ),
-    MigrationCase(
-        "integrations/llm_cli/kimi.py",
-        "_check_kimi_auth_fallback",
-        "kimi",
-        "_check_kimi_auth_fallback",
-    ),
 )
 
 
