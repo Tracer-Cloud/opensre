@@ -64,7 +64,7 @@ The optional settings below (`GREPTIMEDB_LOGS_TABLE`, `GREPTIMEDB_TRACES_TABLE`,
 export GREPTIMEDB_INSTANCES='[{"name":"prod","endpoint":"http://greptimedb-prod.internal:4000","database":"prod","username":"greptime","password":"..."},{"name":"staging","endpoint":"http://greptimedb-staging.internal:4000","database":"public","username":"greptime","password":"..."}]'
 ```
 
-Every tool takes an optional `instance` argument naming one of these. Without it the first instance is used; an unknown name is refused with the configured names listed, so an investigation can never be silently answered from the wrong database. Results and citations name the instance that answered.
+Every tool takes an optional `instance` argument naming one of these. Without it the first instance is used; an unknown name is refused with the configured names listed, so an investigation can never be silently answered from the wrong database. Each instance carries its own `logs_table`, `traces_table` and `max_results` (the same keys as the single-instance variables, lower-cased), so the selected instance's tables and row ceiling apply — an explicit `table` argument still wins. Duplicate names after normalization (`prod` and `PROD`, or two unnamed entries) refuse every call until the configuration is fixed. Results and citations name the instance that answered.
 
 ## Credentials
 
@@ -84,7 +84,7 @@ Every tool takes an optional `instance` argument naming one of these. Without it
 | `table` |  | Another log table than `GREPTIMEDB_LOGS_TABLE` |
 | `instance` |  | Named connection from `GREPTIMEDB_INSTANCES` (default: the first one). Unknown names are refused — never answered from another instance |
 | `time_range_minutes` |  | Default `60`; relative window ending now |
-| `start` / `end` |  | Absolute window instead — ISO-8601 (`2026-12-07T14:05:00Z`) or epoch seconds; `end` defaults to now and requires `start`. Both ends are applied, so late-arriving telemetry outside the window is excluded |
+| `start` / `end` |  | Absolute window instead — ISO-8601 (`2026-12-07T14:05:00Z`) or epoch seconds; `end` defaults to now and requires `start`. Both ends are applied as a half-open interval `[start, end)` with subsecond precision, so late-arriving telemetry outside the window is excluded |
 | `limit` |  | Default `50` |
 
 Returns `logs` (newest first), the `error_logs` subset, the column mapping it used, and a `truncation_note` when more rows matched than returned.

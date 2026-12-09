@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Any
 from urllib.parse import parse_qs
@@ -424,7 +425,7 @@ def test_metrics_tool_normalizes_series_and_summarizes_them(
     assert request.url.path == "/v1/promql"
     assert request.url.params["query"] == "count(greptime_cpu_limit_in_millicores) by (app)"
     assert request.url.params["step"] == "60s"
-    assert int(request.url.params["end"]) - int(request.url.params["start"]) == 30 * 60
+    assert abs(float(request.url.params["end"]) - float(request.url.params["start"]) - 30 * 60) < 1
 
 
 def test_metrics_tool_truncates_points_and_series_and_reports_it() -> None:
@@ -1830,7 +1831,17 @@ def test_logs_tool_reads_service_from_resource_attributes_for_otlp_tables(
 _TWO_INSTANCES = {
     "greptimedb": {**_CREDS, "connection_verified": True, "integration_id": "prod"},
     "_all_greptimedb_instances": [
-        {"name": "prod", "tags": {}, "config": {**_CREDS}, "integration_id": "prod"},
+        {
+            "name": "prod",
+            "tags": {},
+            "config": {
+                **_CREDS,
+                "logs_table": "prod_logs",
+                "traces_table": "prod_spans",
+                "max_results": 100,
+            },
+            "integration_id": "prod",
+        },
         {
             "name": "staging",
             "tags": {},
@@ -1838,6 +1849,9 @@ _TWO_INSTANCES = {
                 **_CREDS,
                 "endpoint": "http://staging.greptimedb.test:4000",
                 "database": "staging",
+                "logs_table": "stage_logs",
+                "traces_table": "stage_spans",
+                "max_results": 3,
             },
             "integration_id": "staging",
         },
@@ -1845,15 +1859,16 @@ _TWO_INSTANCES = {
 }
 
 
-def _routing_client(monkeypatch: pytest.MonkeyPatch, hits: list[str]) -> None:
-    """Capture which host each request goes to; serve a valid empty record set."""
+def _routing_client(monkeypatch: pytest.MonkeyPatch, hits: list[tuple[str, str]]) -> None:
+    """Capture ``(host, sql)`` per request; serve valid record sets for any table."""
 
     def _handle(request: httpx.Request) -> httpx.Response:
-        hits.append(request.url.host)
         form = parse_qs(request.content.decode())
         if "sql" not in form:  # PromQL is a GET with query parameters
+            hits.append((request.url.host, f"PROMQL {request.url.params.get('query', '')}"))
             return httpx.Response(HTTPStatus.OK, json=_PROMQL_RANGE)
         sql = form["sql"][0]
+        hits.append((request.url.host, sql))
         if sql.startswith("DESCRIBE"):
             return httpx.Response(HTTPStatus.OK, json=_DESCRIBE_LOGS)
         return httpx.Response(
@@ -1893,17 +1908,23 @@ def _routing_client(monkeypatch: pytest.MonkeyPatch, hits: list[str]) -> None:
 def test_every_tool_routes_a_named_instance_and_refuses_unknown_names(
     tool_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    hits: list[str] = []
+    """The reviewer's scenario: differently configured instances, no explicit ``table``.
+
+    Host, table and LIMIT must all come from the *selected* instance.
+    """
+    hits: list[tuple[str, str]] = []
     _routing_client(monkeypatch, hits)
     registered = _registered(tool_name)
     params = registered.extract_params(_TWO_INSTANCES)
-    assert set(params["_instances"]) == {"prod", "staging"}
+    index = params["_instances"]
+    assert set(index.instances) == {"prod", "staging"} and index.problem is None
     assert "_instances" not in registered.public_input_schema.get("properties", {})
     assert "instance" in registered.public_input_schema["properties"]
+    assert "table" not in params  # the table follows the selected instance, not the first one
 
     model_args = {
-        "query_greptimedb_logs": {"table": "logs"},
-        "query_greptimedb_traces": {"table": "opentelemetry_traces"},
+        "query_greptimedb_logs": {},
+        "query_greptimedb_traces": {},
         "query_greptimedb_metrics": {"query": "up"},
         "list_greptimedb_tables": {},
         "query_greptimedb_sql": {"sql": "SELECT 1"},
@@ -1912,7 +1933,16 @@ def test_every_tool_routes_a_named_instance_and_refuses_unknown_names(
     second = registered.run(**{**params, **model_args, "instance": "staging"})
     assert second["available"] is True, second
     assert second["instance"] == "staging"
-    assert hits and all(host == "staging.greptimedb.test" for host in hits), hits
+    assert hits and all(host == "staging.greptimedb.test" for host, _sql in hits), hits
+    statements = [sql for _host, sql in hits]
+    if tool_name == "query_greptimedb_logs":
+        assert 'DESCRIBE "stage_logs"' in statements, statements
+        assert any('"stage_logs"' in sql and "LIMIT 3" in sql for sql in statements), statements
+    if tool_name == "query_greptimedb_traces":
+        assert 'DESCRIBE "stage_spans"' in statements, statements
+        assert any('"stage_spans"' in sql and "LIMIT 3" in sql for sql in statements), statements
+    if tool_name == "query_greptimedb_sql":
+        assert statements[-1].endswith("LIMIT 4"), statements  # cap 3 + one lookahead row
 
     hits.clear()
     unknown = registered.run(**{**params, **model_args, "instance": "dev"})
@@ -1924,16 +1954,59 @@ def test_every_tool_routes_a_named_instance_and_refuses_unknown_names(
     assert hits == []  # refused before any request; never answered from the default instance
 
     hits.clear()
-    default = registered.run(**{**params, **model_args})
+    default = registered.run(**{**params, **model_args, "limit": 500})  # above every ceiling
     assert default["available"] is True and default["instance"] == "prod"
-    assert hits and all(host == "greptimedb.test" for host in hits), hits
+    assert hits and all(host == "greptimedb.test" for host, _sql in hits), hits
+    if tool_name == "query_greptimedb_logs":
+        assert any(
+            '"prod_logs"' in sql and "LIMIT 100" in sql for sql in (_sql for _h, _sql in hits)
+        ), hits
+
+    # An explicit table still wins over the instance's configured one.
+    hits.clear()
+    if tool_name == "query_greptimedb_logs":
+        explicit = registered.run(**{**params, "instance": "staging", "table": "public.custom"})
+        assert explicit["available"] is True, explicit
+        assert 'DESCRIBE "public"."custom"' in [sql for _h, sql in hits]
+
+
+def test_duplicate_instance_names_refuse_every_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    hits: list[tuple[str, str]] = []
+    _routing_client(monkeypatch, hits)
+    sources = {
+        "greptimedb": {**_CREDS, "connection_verified": True},
+        "_all_greptimedb_instances": [
+            {"name": "prod", "tags": {}, "config": {**_CREDS}, "integration_id": "a"},
+            {
+                "name": "PROD",
+                "tags": {},
+                "config": {**_CREDS, "endpoint": "http://other.test:4000"},
+                "integration_id": "b",
+            },
+        ],
+    }
+    registered = _registered("query_greptimedb_sql")
+    params = registered.extract_params(sources)
+    assert "duplicate" in params["_instances"].problem
+    for instance in (None, "prod"):
+        out = registered.run(
+            **{**params, "sql": "SELECT 1", **({"instance": instance} if instance else {})}
+        )
+        assert out["available"] is False and "duplicate instance names" in out["error"], out
+    assert hits == []
+    # Two unnamed entries both become ``default``: also a duplicate.
+    unnamed = {
+        "greptimedb": {**_CREDS, "connection_verified": True},
+        "_all_greptimedb_instances": [
+            {"name": "", "config": {**_CREDS}},
+            {"name": "", "config": {**_CREDS, "endpoint": "http://other.test:4000"}},
+        ],
+    }
+    assert "duplicate" in registered.extract_params(unnamed)["_instances"].problem
 
 
 def test_instances_from_sources_reads_both_dict_and_classified_model_configs() -> None:
     from integrations.greptimedb.instances import instances_from_sources
-    from integrations.greptimedb.sql_builder import (
-        ColumnInfo,  # noqa: F401 - keep import block stable
-    )
 
     classified = GreptimeDBConfig(**{**_CREDS, "endpoint": "http://staging.greptimedb.test:4000"})
     sources: dict[str, Any] = {
@@ -1943,26 +2016,18 @@ def test_instances_from_sources_reads_both_dict_and_classified_model_configs() -
             {"name": "staging", "tags": {}, "config": classified, "integration_id": "staging"},
         ],
     }
-    instances = instances_from_sources(sources)
+    instances = instances_from_sources(sources).instances
     assert instances["staging"]["endpoint"] == "http://staging.greptimedb.test:4000"
     assert instances["staging"]["password"] == "pw"
-    assert (
-        instances["staging"]["max_results"] == 100
-        and instances["staging"]["timeout_seconds"] == 10.0
-    )
+    assert instances["staging"]["max_results"] == 100
+    assert instances["staging"]["timeout_seconds"] == 10.0
+    assert instances["staging"]["logs_table"] == "opentelemetry_logs"
     # A single flat instance (no _all_ list) is synthesised under the default name.
-    assert (
-        instances_from_sources({"greptimedb": {**_CREDS, "connection_verified": True}})["default"][
-            "endpoint"
-        ]
-        == _CREDS["endpoint"]
-    )
+    flat = instances_from_sources({"greptimedb": {**_CREDS, "connection_verified": True}})
+    assert flat.instances["default"]["endpoint"] == _CREDS["endpoint"]
 
 
-def test_evidence_cites_the_named_instance(monkeypatch: pytest.MonkeyPatch) -> None:
-    hits: list[str] = []
-    _routing_client(monkeypatch, hits)
-    # Cite via the mappers directly: the instance name must travel into the citation.
+def test_evidence_cites_the_named_instance_for_listing_and_describing() -> None:
     output = {
         "available": True,
         "instance": "staging",
@@ -1974,18 +2039,113 @@ def test_evidence_cites_the_named_instance(monkeypatch: pytest.MonkeyPatch) -> N
     assert (
         evidence[CATALOG_ENTRIES_KEY][-1]["summary"] == "1 table(s) in public on instance staging"
     )
-    logs = {
+    described = {
         "available": True,
-        "instance": "default",
-        "logs": [{"message": "x", "severity": "INFO"}],
-        "error_logs": [],
-        "total": 1,
-        "effective_limit": 50,
-        "table": "logs",
+        "instance": "staging",
+        "table": "public.orders",
+        "columns": [{"name": "a"}, {"name": "b"}],
+        "column_count": 2,
     }
     evidence = {}
-    _map_query_greptimedb_logs(evidence, logs, {"limit": 50})
-    assert evidence[CATALOG_ENTRIES_KEY][-1]["summary"] == "1 log(s) for logs"
+    _map_list_greptimedb_tables(evidence, described, {})
+    assert evidence[CATALOG_ENTRIES_KEY][-1]["summary"] == (
+        "2 column(s) of public.orders on instance staging"
+    )
+    default = {
+        "available": True,
+        "instance": "default",
+        "table": "public.orders",
+        "columns": [{"name": "a"}],
+        "column_count": 1,
+    }
+    evidence = {}
+    _map_list_greptimedb_tables(evidence, default, {})
+    assert evidence[CATALOG_ENTRIES_KEY][-1]["summary"] == "1 column(s) of public.orders"
+
+
+def test_metrics_step_is_coarsened_to_a_point_budget_before_the_request() -> None:
+    from integrations.greptimedb.time_window import TimeWindow, relative_window
+    from integrations.greptimedb.tools.query_greptimedb_metrics_tool.tool import (
+        MAX_PROMQL_POINTS,
+        effective_step_for,
+    )
+
+    week = relative_window(7 * 24 * 60)
+    assert (
+        effective_step_for(week, 1) >= 31
+    )  # ~605,000 evaluations at 1s would be requested otherwise
+    assert effective_step_for(relative_window(60), 60) == 60  # already within budget: untouched
+    # Boundary: the PromQL end is inclusive, so exactly MAX points fit in MAX-1 seconds…
+    base = datetime(2026, 12, 7, tzinfo=UTC)
+    exact = TimeWindow(
+        start=base, end=base + timedelta(seconds=MAX_PROMQL_POINTS - 1, microseconds=0)
+    )
+    assert effective_step_for(exact, 1) == 1  # floor((MAX-1)/1) + 1 = MAX points: allowed
+    one_more = TimeWindow(start=base, end=base + timedelta(seconds=MAX_PROMQL_POINTS))
+    assert effective_step_for(one_more, 1) == 2  # MAX + 1 points at 1s: coarsened
+    # Subsecond windows stay visible to the budget through exact seconds.
+    sub = TimeWindow(
+        start=datetime(2026, 12, 7, 14, 5, 0, 100000, tzinfo=UTC),
+        end=datetime(2026, 12, 7, 14, 5, 0, 900000, tzinfo=UTC),
+    )
+    assert 0 < sub.exact_seconds < 1 and effective_step_for(sub, 1) == 1
+
+    captured: list[httpx.Request] = []
+
+    def _handle(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(HTTPStatus.OK, json=_PROMQL_RANGE)
+
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(
+            GreptimeDBClient,
+            "_get_client",
+            lambda self: httpx.Client(
+                base_url=self.config.endpoint, transport=httpx.MockTransport(_handle)
+            ),
+        )
+        result = query_greptimedb_metrics(
+            "up", time_range_minutes=7 * 24 * 60, step_seconds=1, **_CONFIG
+        )
+    finally:
+        mp.undo()
+    assert result["available"] is True
+    assert result["step_seconds"] >= 31 and "step coarsened from 1s" in result["truncation_note"]
+    assert captured[0].url.params["step"] == f"{result['step_seconds']}s"
+
+
+def test_logs_and_traces_accept_an_absolute_window_and_reject_inconsistent_ones(
+    fake_greptimedb: list[httpx.Request],
+) -> None:
+    result = query_greptimedb_logs(
+        table="logs", start="2026-12-07T14:05:00Z", end="2026-12-07T14:20:00Z", **_CONFIG
+    )
+    assert result["available"] is True, result
+    assert result["window"] == "2026-12-07T14:05:00+00:00 to 2026-12-07T14:20:00+00:00"
+    statement = parse_qs(fake_greptimedb[-1].content.decode())["sql"][0]
+    assert "\"time\" >= '2026-12-07 14:05:00' AND \"time\" < '2026-12-07 14:20:00'" in statement, (
+        statement
+    )
+    assert "time_range_minutes" not in set(result)
+
+    # A subsecond window keeps its fractional bounds instead of collapsing to an impossible one.
+    sub = query_greptimedb_logs(
+        table="logs", start="2026-12-07T14:05:00.100Z", end="2026-12-07T14:05:00.900Z", **_CONFIG
+    )
+    assert sub["available"] is True, sub
+    statement = parse_qs(fake_greptimedb[-1].content.decode())["sql"][0]
+    assert (
+        "\"time\" >= '2026-12-07 14:05:00.100000' AND \"time\" < '2026-12-07 14:05:00.900000'"
+        in statement
+    ), statement
+
+    bad = query_greptimedb_logs(table="logs", end="2026-12-07T14:20:00Z", **_CONFIG)
+    assert bad["available"] is False and "`start` is required" in bad["error"]
+    inverted = query_greptimedb_logs(
+        table="logs", start="2026-12-07T14:20:00Z", end="2026-12-07T14:05:00Z", **_CONFIG
+    )
+    assert inverted["available"] is False and "before `end`" in inverted["error"]
 
 
 def test_tables_listing_is_masked_including_its_citation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2065,64 +2225,3 @@ def test_trace_error_status_matching_is_exact(value: Any, expected: bool) -> Non
     from integrations.greptimedb.tools.query_greptimedb_traces_tool.tool import _is_error
 
     assert _is_error(value) is expected
-
-
-def test_metrics_step_is_coarsened_to_a_point_budget_before_the_request() -> None:
-    from integrations.greptimedb.time_window import relative_window
-    from integrations.greptimedb.tools.query_greptimedb_metrics_tool.tool import (
-        MAX_PROMQL_POINTS,
-        effective_step_for,
-    )
-
-    week = relative_window(7 * 24 * 60)
-    assert effective_step_for(week, 1) == -(
-        -week.seconds // MAX_PROMQL_POINTS
-    )  # ceil: ~31s, not 1s
-    assert effective_step_for(week, 1) >= 31
-    assert effective_step_for(relative_window(60), 60) == 60  # already within budget: untouched
-
-    captured: list[httpx.Request] = []
-
-    def _handle(request: httpx.Request) -> httpx.Response:
-        captured.append(request)
-        return httpx.Response(HTTPStatus.OK, json=_PROMQL_RANGE)
-
-    import pytest as _pytest
-
-    mp = _pytest.MonkeyPatch()
-    try:
-        mp.setattr(
-            GreptimeDBClient,
-            "_get_client",
-            lambda self: httpx.Client(
-                base_url=self.config.endpoint, transport=httpx.MockTransport(_handle)
-            ),
-        )
-        result = query_greptimedb_metrics(
-            "up", time_range_minutes=7 * 24 * 60, step_seconds=1, **_CONFIG
-        )
-    finally:
-        mp.undo()
-    assert result["available"] is True
-    assert result["step_seconds"] >= 31 and "step coarsened from 1s" in result["truncation_note"]
-    assert captured[0].url.params["step"] == f"{result['step_seconds']}s"
-
-
-def test_logs_and_traces_accept_an_absolute_window_and_reject_inconsistent_ones(
-    fake_greptimedb: list[httpx.Request],
-) -> None:
-    result = query_greptimedb_logs(
-        table="logs", start="2026-12-07T14:05:00Z", end="2026-12-07T14:20:00Z", **_CONFIG
-    )
-    assert result["available"] is True, result
-    assert result["window"] == "2026-12-07T14:05:00+00:00 to 2026-12-07T14:20:00+00:00"
-    statement = parse_qs(fake_greptimedb[-1].content.decode())["sql"][0]
-    assert "\"time\" >= '2026-12-07 14:05:00' AND \"time\" < '2026-12-07 14:20:00'" in statement
-    assert "time_range_minutes" not in set(result)
-
-    bad = query_greptimedb_logs(table="logs", end="2026-12-07T14:20:00Z", **_CONFIG)
-    assert bad["available"] is False and "`start` is required" in bad["error"]
-    inverted = query_greptimedb_logs(
-        table="logs", start="2026-12-07T14:20:00Z", end="2026-12-07T14:05:00Z", **_CONFIG
-    )
-    assert inverted["available"] is False and "before `end`" in inverted["error"]

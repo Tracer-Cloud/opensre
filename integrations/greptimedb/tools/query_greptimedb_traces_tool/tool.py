@@ -55,7 +55,6 @@ def _traces_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     return {
         **greptimedb_extract_params(sources),
         "_instances": instances_from_sources(sources),
-        "table": str(gd.get("traces_table") or DEFAULT_GREPTIMEDB_TRACES_TABLE).strip(),
         "time_range_minutes": gd.get("time_range_minutes", 60),
         "limit": DEFAULT_LIMIT,
         "greptimedb_backend": gd.get("_traces_backend"),
@@ -332,7 +331,7 @@ def query_greptimedb_traces(
     """Search GreptimeDB spans by service, trace id, or span name over a time window."""
     connection, instance_name, problem = resolve_connection(
         instance,
-        _instances or {},
+        _instances,
         default_connection(
             endpoint=endpoint,
             database=database,
@@ -344,8 +343,12 @@ def query_greptimedb_traces(
     )
     if problem is not None:
         return masked_tool_unavailable(SOURCE, problem, traces=[])
-    effective_limit = clamp_limit(limit, max_results)
-    table = (table or "").strip() or DEFAULT_GREPTIMEDB_TRACES_TABLE
+    # The selected instance's row ceiling and table apply, not the first instance's.
+    config = GreptimeDBConfig(**connection)
+    effective_limit = clamp_limit(limit, config.max_results)
+    table = (table or "").strip() or str(
+        connection.get("traces_table") or DEFAULT_GREPTIMEDB_TRACES_TABLE
+    )
     if greptimedb_backend is not None:
         backend_result = cast(
             "dict[str, Any]",
@@ -392,7 +395,6 @@ def query_greptimedb_traces(
     window = resolve_time_window(time_range_minutes, start, end)
     if isinstance(window, str):
         return masked_tool_unavailable(SOURCE, window, traces=[])
-    config = GreptimeDBConfig(**connection)
     conflict = config.auth_conflict()
     if not config.is_configured or conflict:
         return masked_tool_unavailable(SOURCE, conflict or _NOT_CONFIGURED, traces=[])

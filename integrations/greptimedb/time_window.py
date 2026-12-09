@@ -27,8 +27,13 @@ class TimeWindow:
     end: datetime
 
     @property
+    def exact_seconds(self) -> float:
+        """Window length as a float — subsecond windows stay visible to budget math."""
+        return (self.end - self.start).total_seconds()
+
+    @property
     def seconds(self) -> int:
-        return max(int((self.end - self.start).total_seconds()), 1)
+        return max(int(self.exact_seconds), 1)
 
     @property
     def minutes(self) -> float:

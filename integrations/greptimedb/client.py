@@ -230,6 +230,15 @@ class GreptimeDBClient:
             }
         column_schemas = column_schemas_from_sql_payload(payload)
         rows = rows_from_sql_payload(payload)
+        if rows and (not column_schemas or any(len(row) != len(column_schemas) for row in rows)):
+            return {
+                "success": False,
+                "error": (
+                    "GreptimeDB returned rows that do not match their column schema "
+                    f"({len(column_schemas)} columns, {len(rows)} rows)"
+                ),
+                "status_code": HTTPStatus.OK,
+            }
         return {
             "success": True,
             "column_schemas": column_schemas,
@@ -256,7 +265,9 @@ class GreptimeDBClient:
             start, end = start, (end or datetime.now(UTC))
         else:
             start, end = time_bounds(minutes)
-        start_unix, end_unix = str(int(start.timestamp())), str(int(end.timestamp()))
+        # Fractional epoch seconds keep subsecond bounds; GreptimeDB accepts them
+        # and the SQL builders keep the same precision.
+        start_unix, end_unix = repr(float(start.timestamp())), repr(float(end.timestamp()))
         step = f"{max(int(step_seconds), 1)}s"
         # 0.x: /v1/promql/range (Prometheus shape). 1.x: /v1/promql with the same window.
         return self._promql(

@@ -54,6 +54,12 @@ def _tables_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     }
 
 
+def _citation(what: str, output: dict[str, Any]) -> str:
+    """One citation shape for describing and listing: the instance is named unless it is the default."""
+    instance = str(output.get("instance") or "")
+    return f"{what} on instance {instance}" if instance and instance != "default" else what
+
+
 def _map_list_greptimedb_tables(
     evidence: dict[str, Any], output: dict[str, Any], _tool_input: dict[str, Any]
 ) -> None:
@@ -66,20 +72,17 @@ def _map_list_greptimedb_tables(
                 evidence,
                 source="list_greptimedb_tables",
                 label=EVIDENCE_LABEL,
-                summary=f"{count} column(s) of {output['table']}",
+                summary=_citation(f"{count} column(s) of {output['table']}", output),
             )
         return
     tables = output.get("tables") or []
     if tables:
         where = f" in {output['schema']}" if output.get("schema") else ""
-        instance = str(output.get("instance") or "")
-        if instance and instance != "default":
-            where += f" on instance {instance}"
         record_evidence_entry(
             evidence,
             source="list_greptimedb_tables",
             label=EVIDENCE_LABEL,
-            summary=f"{len(tables)} table(s){where}",
+            summary=_citation(f"{len(tables)} table(s){where}", output),
         )
 
 
@@ -154,7 +157,7 @@ def list_greptimedb_tables(
     """List GreptimeDB databases/tables, or describe one table."""
     connection, instance_name, problem = resolve_connection(
         instance,
-        _instances or {},
+        _instances,
         default_connection(
             endpoint=endpoint,
             database=database,

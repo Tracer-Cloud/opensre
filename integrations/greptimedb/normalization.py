@@ -89,11 +89,15 @@ def has_record_set(payload: Any) -> bool:
         return False
     records = first.get("records")
     if isinstance(records, list):
-        return True
+        # 0.x shape: every record is a row, and nonempty rows need their schema.
+        if any(not isinstance(record, (list, tuple)) for record in records):
+            return False
+        return not records or isinstance(first.get("schema"), dict)
     return (
         isinstance(records, dict)
         and isinstance(records.get("rows"), list)
         and isinstance(records.get("schema"), dict)
+        and all(isinstance(row, (list, tuple)) for row in records["rows"])
     )
 
 

@@ -158,7 +158,7 @@ def query_greptimedb_sql(
     """Run one read-only SQL statement against GreptimeDB."""
     connection, instance_name, problem = resolve_connection(
         instance,
-        _instances or {},
+        _instances,
         default_connection(
             endpoint=endpoint,
             database=database,

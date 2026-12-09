@@ -447,8 +447,15 @@ def severity_values(severity: str) -> tuple[str, ...]:
 
 
 def utc_timestamp(moment: datetime) -> str:
-    """``YYYY-MM-DD HH:MM:SS`` in UTC — the literal form GreptimeDB compares timestamps against."""
-    return moment.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    """``YYYY-MM-DD HH:MM:SS[.ffffff]`` in UTC — the literal form GreptimeDB compares timestamps against.
+
+    Fractional seconds are kept: a half-open window such as
+    ``14:05:00.100``–``14:05:00.900`` would otherwise collapse to
+    ``>= '14:05:00' AND < '14:05:00'`` and match nothing.
+    """
+    moment = moment.astimezone(UTC)
+    text = moment.strftime("%Y-%m-%d %H:%M:%S")
+    return f"{text}.{moment.microsecond:06d}" if moment.microsecond else text
 
 
 class UnsupportedFilter(ValueError):

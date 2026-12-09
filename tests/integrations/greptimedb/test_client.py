@@ -313,7 +313,7 @@ def test_promql_range_falls_back_to_the_v1_route_on_a_1_x_server() -> None:
     params = current.url.params
     assert params["query"] == "count(greptime_cpu_limit_in_millicores) by (app)"
     assert params["step"] == "60s" and params["db"] == "public"
-    assert int(params["end"]) - int(params["start"]) == 30 * 60
+    assert abs(float(params["end"]) - float(params["start"]) - 30 * 60) < 1
     assert current.headers["authorization"].startswith("Basic ")
     assert (
         base64.b64decode(current.headers["authorization"].removeprefix("Basic ")) == b"greptime:pw"
@@ -586,5 +586,44 @@ def test_promql_range_accepts_an_absolute_window() -> None:
     result = client.promql_range("up", minutes=999, step_seconds=60, start=start, end=end)
     assert result["success"] is True
     params = captured[0].url.params
-    assert int(params["start"]) == int(start.timestamp())
-    assert int(params["end"]) == int(end.timestamp())
+    # Fractional bounds survive to the wire (subsecond windows are not collapsed).
+    assert float(params["start"]) == start.timestamp()
+    assert float(params["end"]) == end.timestamp()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"output": [{"records": ["not a row"]}]},
+        {"output": [{"records": [[1]], "schema": {"column_schemas": []}}]},
+        {
+            "output": [
+                {
+                    "records": {
+                        "schema": {"column_schemas": [{"name": "a", "data_type": "Int32"}]},
+                        "rows": [[1, 2]],
+                        "total_rows": 1,
+                    }
+                }
+            ]
+        },
+        {
+            "output": [
+                {
+                    "records": {
+                        "schema": {"column_schemas": [{"name": "a", "data_type": "Int32"}]},
+                        "rows": ["x"],
+                        "total_rows": 1,
+                    }
+                }
+            ]
+        },
+    ],
+)
+def test_sql_rejects_rows_that_do_not_match_their_schema(body: Any) -> None:
+    def _broken(_request: httpx.Request) -> httpx.Response:
+        return _json(HTTPStatus.OK, body)
+
+    client, _ = _client(_broken)
+    result = client.sql("SELECT 1")
+    assert result["success"] is False, result

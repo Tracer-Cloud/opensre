@@ -87,7 +87,6 @@ def _logs_extract_params(sources: dict[str, dict]) -> dict[str, Any]:
     return {
         **greptimedb_extract_params(sources),
         "_instances": instances_from_sources(sources),
-        "table": str(gd.get("logs_table") or DEFAULT_GREPTIMEDB_LOGS_TABLE).strip(),
         "time_range_minutes": gd.get("time_range_minutes", 60),
         "limit": DEFAULT_LIMIT,
         "greptimedb_backend": gd.get("_backend"),
@@ -303,7 +302,7 @@ def query_greptimedb_logs(
     words = _as_keywords(keywords)
     connection, instance_name, problem = resolve_connection(
         instance,
-        _instances or {},
+        _instances,
         default_connection(
             endpoint=endpoint,
             database=database,
@@ -348,7 +347,7 @@ def query_greptimedb_logs(
                 ColumnInfo(name=name)
                 for name in ("time", "message", "severity", "service_name", "trace_id")
             ],
-            table=table or DEFAULT_GREPTIMEDB_LOGS_TABLE,
+            table=table or str(connection.get("logs_table") or DEFAULT_GREPTIMEDB_LOGS_TABLE),
             service=service,
             limit=effective_limit,
             instance=instance_name,
@@ -357,7 +356,10 @@ def query_greptimedb_logs(
     conflict = config.auth_conflict()
     if not config.is_configured or conflict:
         return masked_tool_unavailable(SOURCE, conflict or _NOT_CONFIGURED, logs=[])
-    table = (table or "").strip() or DEFAULT_GREPTIMEDB_LOGS_TABLE
+    # Explicit table → the selected instance's configured table → the vendor default.
+    table = (table or "").strip() or str(
+        connection.get("logs_table") or DEFAULT_GREPTIMEDB_LOGS_TABLE
+    )
     try:
         qualified_table = quote_qualified_name(table)
     except ValueError as exc:

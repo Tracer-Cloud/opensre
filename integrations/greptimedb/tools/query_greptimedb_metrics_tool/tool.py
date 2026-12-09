@@ -7,6 +7,7 @@ agent gets the same shape regardless of the server's release.
 
 from __future__ import annotations
 
+import math
 from typing import Any, cast
 
 from core.domain.types.evidence import record_evidence_entry
@@ -86,8 +87,15 @@ def _series_summary(series: dict[str, Any]) -> dict[str, Any]:
 
 
 def effective_step_for(window: TimeWindow, step_seconds: int) -> int:
-    """The step actually requested: the caller's, coarsened to stay within :data:`MAX_PROMQL_POINTS`."""
-    minimum = max(1, -(-window.seconds // MAX_PROMQL_POINTS))  # ceil
+    """The step actually requested: the caller's, coarsened to stay within :data:`MAX_PROMQL_POINTS`.
+
+    A PromQL range query evaluates at ``start, start+step, …, end`` and its
+    ``end`` is inclusive, so a window holds ``floor(seconds / step) + 1`` points;
+    the budget therefore covers the inclusive end point (20,000 evaluations at a
+    one-second step means a step of at least two for a 20,000-second window).
+    """
+    span = max(window.exact_seconds, 1.0)
+    minimum = max(1, math.ceil(span / max(MAX_PROMQL_POINTS - 1, 1)))
     return max(int(step_seconds), 1, minimum)
 
 
@@ -264,7 +272,7 @@ def query_greptimedb_metrics(
         return masked_tool_unavailable(SOURCE, "A PromQL `query` is required.", series=[])
     connection, instance_name, problem = resolve_connection(
         instance,
-        _instances or {},
+        _instances,
         default_connection(
             endpoint=endpoint,
             database=database,
