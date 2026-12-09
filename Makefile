@@ -74,16 +74,18 @@ grafana-local-down: check-docker
 grafana-local-seed:
 	$(PYTHON) -m surfaces.cli.wizard.grafana_seed
 
-# Local GreptimeDB stack for the GreptimeDB e2e suite (no auth; placeholder credentials).
-# Override the image or host port with GREPTIMEDB_LOCAL_IMAGE / GREPTIMEDB_LOCAL_PORT.
+# Disposable, loopback-only backend for the GreptimeDB e2e suite.
+GREPTIMEDB_LOCAL_PORT ?= 4000
+GREPTIMEDB_COMPOSE := docker compose -p opensre-greptimedb-e2e -f tests/e2e/greptimedb/docker-compose.yml
+
 greptimedb-local-up: check-docker
-	docker compose -f integrations/greptimedb/local_stack/docker-compose.yml up -d
+	$(GREPTIMEDB_COMPOSE) up -d
 
 greptimedb-local-down: check-docker
-	docker compose -f integrations/greptimedb/local_stack/docker-compose.yml down
+	$(GREPTIMEDB_COMPOSE) down -v
 
 greptimedb-local-seed:
-	$(PYTHON) -m integrations.greptimedb.local_stack.seed
+	$(PYTHON) -m tests.e2e.greptimedb.seed --port $(GREPTIMEDB_LOCAL_PORT)
 
 dev:
 	@echo "Run the health app with: uv run uvicorn gateway.web.webapp:app --reload --host 0.0.0.0 --port 8000"
@@ -137,11 +139,9 @@ test-grafana:
 	@echo "Running Grafana integration tests..."
 	$(PYTHON) -m pytest tests/e2e/grafana_validation/test_grafana_cloud_queries.py -v
 
-# Run the GreptimeDB live e2e suite: uses GREPTIMEDB_LOCAL_STACK=1 against the local
-# stack, or real GREPTIMEDB_* credentials from the environment / .env; skips otherwise.
+# The local stack must already be running and seeded.
 test-greptimedb:
-	@echo "Running GreptimeDB e2e tests..."
-	$(PYTHON) -m pytest tests/e2e/greptimedb -v
+	$(PYTHON) -m pytest tests/e2e/greptimedb --greptimedb-port=$(GREPTIMEDB_LOCAL_PORT) -v
 
 # Clean up
 clean:
@@ -206,8 +206,8 @@ help:
 	@echo "  make grafana-local-up - Start the local Grafana + Loki stack"
 	@echo "  make grafana-local-seed - Seed failure logs into the local Loki instance"
 	@echo "  make greptimedb-local-up - Start a local GreptimeDB (Docker) for the e2e suite"
-	@echo "  make greptimedb-local-seed - Seed OTLP-shaped logs and traces into the local GreptimeDB"
-	@echo "  make test-greptimedb - Run the GreptimeDB e2e suite (GREPTIMEDB_LOCAL_STACK=1 for the local stack)"
+	@echo "  make greptimedb-local-seed - Seed logs, metrics and traces into the disposable GreptimeDB"
+	@echo "  make test-greptimedb - Run the GreptimeDB e2e suite against the seeded local stack"
 	@echo "  make verify-integrations - Check local store + .env integrations"
 	@echo "  make verify-integrations-smoke - Fast registry/catalog contract tests (CI smoke gate)"
 	@echo ""

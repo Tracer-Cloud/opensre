@@ -1,27 +1,13 @@
-"""Seed a local GreptimeDB with OTLP-shaped logs and traces for the e2e suite.
+"""Seed OTLP-shaped logs, traces and a PromQL metric on a disposable local stack.
 
-GreptimeDB's OTLP ingestion writes ``opentelemetry_logs`` and
-``opentelemetry_traces`` tables whose columns our tools resolve (``service.name``
-inside ``resource_attributes``, ``parent_span_id`` null for roots,
-``span_status_code`` enums, TAG/TIMESTAMP/FIELD semantics). This seed creates
-those two tables with the same schema and inserts rows through SQL, so it works
-on every build — stock containers ship without the default OTLP pipelines that
-hosted deployments provision, and nothing in OpenSRE depends on how the data
-arrived. The content is deterministic: one failing checkout trace whose root and
-two children are errors, error log records carrying that trace id, and normal
-traffic from other services. Constants are importable so tests query by the
-same ids.
-
-    make greptimedb-local-seed                                  # http://127.0.0.1:4000
-    python -m integrations.greptimedb.local_stack.seed --url http://127.0.0.1:4100
-
-No auth is configured on the local stack; the placeholder credentials below are
-ignored by a server with auth disabled.
+This writes through SQL so the tests can exercise reads without provisioning OTLP
+ingestion pipelines. It does not test OTLP ingestion.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from http import HTTPStatus
@@ -29,21 +15,16 @@ from typing import Any
 
 import httpx
 
-from integrations.greptimedb.client import GreptimeDBClient
-from integrations.greptimedb.config import (
-    DEFAULT_GREPTIMEDB_LOGS_TABLE,
-    DEFAULT_GREPTIMEDB_TRACES_TABLE,
-    GreptimeDBConfig,
-)
+from config.constants import DEFAULT_GREPTIMEDB_LOGS_TABLE, DEFAULT_GREPTIMEDB_TRACES_TABLE
 
-DEFAULT_URL = "http://127.0.0.1:4000"
-DEFAULT_PORT_ENV = "GREPTIMEDB_LOCAL_PORT"
 READY_TIMEOUT_SECONDS = 60
 PLACEHOLDER_USERNAME = "greptime"
 PLACEHOLDER_PASSWORD = "greptime"
 
 SERVICE = "checkout"
-PIPELINE = "opensre-e2e-seed"
+SEED_SCOPE = "opensre-seed"
+METRIC_NAME = "opensre_e2e_checkout_errors_total"
+METRIC_VALUE = 3
 #: A failing trace: root ``POST /checkout`` (frontend) → ``PlaceOrder`` (checkout)
 #: → ``Charge`` (payment); all three spans carry ERROR.
 ERROR_TRACE_ID = "0c8307abe7fedc703b7acc736d77dd3e"
@@ -99,14 +80,20 @@ CREATE TABLE IF NOT EXISTS {logs} (
 )
 """
 
+_METRIC_DDL = f"""
+CREATE TABLE IF NOT EXISTS {METRIC_NAME} (
+    greptime_timestamp TIMESTAMP(3) TIME INDEX,
+    greptime_value DOUBLE,
+    "service" STRING PRIMARY KEY
+)
+"""
+
 
 def _q(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
 def _json(payload: dict[str, Any]) -> str:
-    import json
-
     return _q(json.dumps(payload, ensure_ascii=False))
 
 
@@ -132,7 +119,7 @@ def _span_row(
     attributes = {"http.method": "POST", "http.response.status_code": 500 if error else 200}
     return (
         f"({start}, {start + duration_nano}, {duration_nano}, {parent}, {_q(ERROR_TRACE_ID)}, {_q(span_id)}, "
-        f"'SPAN_KIND_SERVER', {_q(name)}, {_q(status)}, {_q(message)}, '', 'opensre-seed', '', {_q(service)}, "
+        f"'SPAN_KIND_SERVER', {_q(name)}, {_q(status)}, {_q(message)}, '', {_q(SEED_SCOPE)}, '', {_q(service)}, "
         f"{_json(attributes)}, NULL, {_resource(service)}, NULL, NULL)"
     )
 
@@ -151,7 +138,7 @@ def _log_row(
     span = "NULL" if span_id is None else _q(span_id)
     return (
         f"({now_nano}, {trace}, {span}, {_q(severity_text)}, {severity_number}, {_q(body)}, "
-        f"{_json({'code.filepath': 'services/checkout.js'})}, 1, 'opensre-seed', '', NULL, NULL, {_resource(service)}, NULL)"
+        f"{_json({'code.filepath': 'services/checkout.js'})}, 1, {_q(SEED_SCOPE)}, '', NULL, NULL, {_resource(service)}, NULL)"
     )
 
 
@@ -228,7 +215,7 @@ def logs_insert(now_nano: int, table: str = DEFAULT_GREPTIMEDB_LOGS_TABLE) -> st
                 service=service,
                 severity_number=9,
                 severity_text="INFO",
-                body=f"request completed ({PIPELINE})",
+                body="request completed",
                 trace_id=None,
                 span_id=None,
             )
@@ -236,61 +223,46 @@ def logs_insert(now_nano: int, table: str = DEFAULT_GREPTIMEDB_LOGS_TABLE) -> st
     return f"INSERT INTO {table} VALUES {', '.join(rows)}"
 
 
-def wait_for_server(url: str, *, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> None:
-    """Block until ``GET /v1/health`` answers 200, or exit with a clear message."""
-    deadline = time.time() + timeout_seconds
-    last_error = ""
-    while time.time() < deadline:
+def _wait_for_server(client: httpx.Client) -> None:
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
         try:
-            if httpx.get(f"{url}/v1/health", timeout=2).status_code == HTTPStatus.OK:
+            if client.get("/v1/health", timeout=2).status_code == HTTPStatus.OK:
                 return
-        except httpx.HTTPError as exc:
-            last_error = type(exc).__name__
+        except httpx.TransportError:
+            pass
         time.sleep(1)
-    sys.exit(f"GreptimeDB did not become ready at {url} within {timeout_seconds}s ({last_error})")
+    sys.exit(f"GreptimeDB at {client.base_url} was not ready after {READY_TIMEOUT_SECONDS}s")
 
 
-def seed(url: str) -> dict[str, int]:
-    """Create the OTLP-shaped tables and insert the seed rows; return the counts written."""
-    wait_for_server(url)
-    config = GreptimeDBConfig(
-        endpoint=url,
-        database="public",
-        username=PLACEHOLDER_USERNAME,
-        password=PLACEHOLDER_PASSWORD,
-        timeout_seconds=30,
+def _write_rows(client: httpx.Client, now_nano: int) -> None:
+    statements = (
+        _TRACES_DDL.format(traces=DEFAULT_GREPTIMEDB_TRACES_TABLE),
+        _LOGS_DDL.format(logs=DEFAULT_GREPTIMEDB_LOGS_TABLE),
+        _METRIC_DDL,
+        f"DELETE FROM {DEFAULT_GREPTIMEDB_TRACES_TABLE} WHERE trace_id = {_q(ERROR_TRACE_ID)}",
+        f"DELETE FROM {DEFAULT_GREPTIMEDB_LOGS_TABLE} WHERE scope_name = {_q(SEED_SCOPE)}",
+        traces_insert(now_nano),
+        logs_insert(now_nano),
+        f"INSERT INTO {METRIC_NAME} VALUES ({now_nano // 1_000_000}, {METRIC_VALUE}, {_q(SERVICE)})",
     )
-    now_nano = time.time_ns() - 10_000_000_000  # ten seconds ago: inside any default window
-    with GreptimeDBClient(config) as client:
-        statements = [
-            _TRACES_DDL.format(traces=DEFAULT_GREPTIMEDB_TRACES_TABLE),
-            _LOGS_DDL.format(logs=DEFAULT_GREPTIMEDB_LOGS_TABLE),
-            f"DELETE FROM {DEFAULT_GREPTIMEDB_TRACES_TABLE} WHERE trace_id = {_q(ERROR_TRACE_ID)}",
-            f"DELETE FROM {DEFAULT_GREPTIMEDB_LOGS_TABLE} WHERE body LIKE {_q(f'%{PIPELINE}%')} OR trace_id = {_q(ERROR_TRACE_ID)} OR body = {_q('API request failed')}",
-            traces_insert(now_nano),
-            logs_insert(now_nano),
-        ]
-        for statement in statements:
-            result = client.sql(statement)
-            if not result["success"]:
-                sys.exit(f"Seed failed at {statement[:60]!r}: {result['error']}")
-    return {"spans": 3, "logRecords": 3 + len(INFO_SERVICES)}
+    for statement in statements:
+        response = client.post("/v1/sql", data={"db": "public", "sql": statement})
+        if not response.is_success or not response.json().get("output"):
+            sys.exit(f"Seed failed at {statement.strip()[:60]!r}: {response.text}")
 
 
 def main(argv: list[str] | None = None) -> int:
-    import os
-
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument(
-        "--url",
-        default=f"http://127.0.0.1:{os.getenv(DEFAULT_PORT_ENV, '4000')}",
-        help="GreptimeDB HTTP endpoint of the local stack",
-    )
+    parser = argparse.ArgumentParser(description="Seed a disposable local GreptimeDB stack.")
+    parser.add_argument("--port", type=int, required=True, help="Published loopback HTTP port")
     args = parser.parse_args(argv)
-    url = args.url.rstrip("/")
-    written = seed(url)
-    print(f"Seeded {url}: {written['spans']} spans, {written['logRecords']} log records")
-    print(f"Failing trace id: {ERROR_TRACE_ID} (services: frontend, {SERVICE}, payment)")
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    url = f"http://127.0.0.1:{args.port}"
+    with httpx.Client(base_url=url, timeout=10, trust_env=False) as client:
+        _wait_for_server(client)
+        _write_rows(client, time.time_ns() - 10_000_000_000)
+    print(f"Seeded logs, metrics and traces at {url} (trace {ERROR_TRACE_ID})")
     return 0
 
 

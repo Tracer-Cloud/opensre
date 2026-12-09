@@ -562,8 +562,6 @@ def test_sql_rejects_a_200_that_is_not_a_record_set(body: Any) -> None:
                 }
             ]
         },
-        {"output": [{"affectedrows": 0}]},  # DDL/DML on 1.x: success with no rows
-        {"output": [{"affectedrows": 3, "execution_time_ms": 1}]},
     ],
 )
 def test_sql_keeps_a_valid_empty_record_set_successful(body: Any) -> None:

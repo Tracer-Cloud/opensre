@@ -9,7 +9,7 @@ services:
     image: ${GREPTIMEDB_LOCAL_IMAGE:-greptime/greptimedb:v1.3.2}
     command: ["standalone", "start", "-c", "/etc/greptimedb/config.toml"]
     ports:
-      - "${GREPTIMEDB_LOCAL_PORT:-4000}:4000"
+      - "127.0.0.1:${GREPTIMEDB_LOCAL_PORT:-4000}:4000"
     volumes:
       - ./config.toml:/etc/greptimedb/config.toml:ro
     healthcheck:

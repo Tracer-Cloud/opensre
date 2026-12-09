@@ -68,22 +68,22 @@ Every tool takes an optional `instance` argument naming one of these. Without it
 
 ### Local Docker quick start
 
-No GreptimeDB at hand? A standalone instance in Docker, seeded with OTLP-shaped logs and traces, is enough to try the integration and to run its e2e suite:
+Use a disposable GreptimeDB instance to run the live acceptance test. The seed writes OTLP-shaped logs and traces for a failed checkout and adds a metric for PromQL. The test exercises OpenSRE's queries, not OTLP ingestion, and does not need an LLM or hosted credentials.
 
 ```bash
-make greptimedb-local-up      # docker compose: greptime/greptimedb on http://127.0.0.1:4000 (no auth)
-make greptimedb-local-seed    # creates opentelemetry_logs / opentelemetry_traces and inserts a failing checkout trace
-make greptimedb-local-down    # when done
+make greptimedb-local-up
+make greptimedb-local-seed
+make test-greptimedb
+make greptimedb-local-down
 ```
 
-Override the image or host port with `GREPTIMEDB_LOCAL_IMAGE` / `GREPTIMEDB_LOCAL_PORT` (the seed and tests read the same variables). The stack has no auth, so connect with any non-empty username and password:
+The stack listens only on `127.0.0.1:4000` and has no authentication. Use `GREPTIMEDB_LOCAL_IMAGE` to override the image and `GREPTIMEDB_LOCAL_PORT` to override the host port; use the same port for starting, seeding and testing. Seed just before running the tests so the data is in the query window. Only seed a disposable instance: the seed writes to `public` and replaces its previous log and trace fixtures. Teardown removes the stack's volumes.
+
+To run pytest directly, pass the published port explicitly. Without it, the suite skips; it never falls back to a configured GreptimeDB server or manages Docker itself.
 
 ```bash
-export GREPTIMEDB_URL=http://127.0.0.1:4000 GREPTIMEDB_DATABASE=public GREPTIMEDB_USERNAME=greptime GREPTIMEDB_PASSWORD=greptime
-opensre integrations verify greptimedb
+uv run python -m pytest tests/e2e/greptimedb --greptimedb-port=4000
 ```
-
-The live e2e suite under `tests/e2e/greptimedb` runs against this stack with `GREPTIMEDB_LOCAL_STACK=1 make test-greptimedb`, or against a real server with the four `GREPTIMEDB_*` variables set; without either it skips.
 
 ## Credentials
 
