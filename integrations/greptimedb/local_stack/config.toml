@@ -1,0 +1,7 @@
+# Minimal standalone config for the local Docker stack.
+#
+# GreptimeDB's built-in defaults bind every server to 127.0.0.1 inside the
+# container, so a published port never receives traffic. The HTTP server is the
+# only one OpenSRE uses; bind it to all interfaces and leave the rest alone.
+[http]
+addr = "0.0.0.0:4000"

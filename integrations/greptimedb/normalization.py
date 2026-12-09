@@ -88,6 +88,9 @@ def has_record_set(payload: Any) -> bool:
     if not isinstance(first, dict):
         return False
     records = first.get("records")
+    if records is None and "affectedrows" in first:
+        # DDL/DML on 1.x: a successful statement that returns no rows.
+        return True
     if isinstance(records, list):
         # 0.x shape: every record is a row, and nonempty rows need their schema.
         if any(not isinstance(record, (list, tuple)) for record in records):

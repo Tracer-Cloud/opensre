@@ -66,6 +66,25 @@ export GREPTIMEDB_INSTANCES='[{"name":"prod","endpoint":"http://greptimedb-prod.
 
 Every tool takes an optional `instance` argument naming one of these. Without it the first instance is used; an unknown name is refused with the configured names listed, so an investigation can never be silently answered from the wrong database. Each instance carries its own `logs_table`, `traces_table` and `max_results` (the same keys as the single-instance variables, lower-cased), so the selected instance's tables and row ceiling apply — an explicit `table` argument still wins. Duplicate names after normalization (`prod` and `PROD`, or two unnamed entries) refuse every call until the configuration is fixed. Results and citations name the instance that answered.
 
+### Local Docker quick start
+
+No GreptimeDB at hand? A standalone instance in Docker, seeded with OTLP-shaped logs and traces, is enough to try the integration and to run its e2e suite:
+
+```bash
+make greptimedb-local-up      # docker compose: greptime/greptimedb on http://127.0.0.1:4000 (no auth)
+make greptimedb-local-seed    # creates opentelemetry_logs / opentelemetry_traces and inserts a failing checkout trace
+make greptimedb-local-down    # when done
+```
+
+Override the image or host port with `GREPTIMEDB_LOCAL_IMAGE` / `GREPTIMEDB_LOCAL_PORT` (the seed and tests read the same variables). The stack has no auth, so connect with any non-empty username and password:
+
+```bash
+export GREPTIMEDB_URL=http://127.0.0.1:4000 GREPTIMEDB_DATABASE=public GREPTIMEDB_USERNAME=greptime GREPTIMEDB_PASSWORD=greptime
+opensre integrations verify greptimedb
+```
+
+The live e2e suite under `tests/e2e/greptimedb` runs against this stack with `GREPTIMEDB_LOCAL_STACK=1 make test-greptimedb`, or against a real server with the four `GREPTIMEDB_*` variables set; without either it skips.
+
 ## Credentials
 
 - Use a database account with **read** access only; every OpenSRE tool is read-only.

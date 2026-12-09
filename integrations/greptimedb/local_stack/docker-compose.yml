@@ -1,0 +1,19 @@
+# Local GreptimeDB for the GreptimeDB e2e suite (make greptimedb-local-up).
+#
+# No auth is configured on purpose: the seed and the tests use placeholder
+# credentials (GreptimeDB ignores them when auth is disabled), so nothing in
+# this file is a secret. Override the image or host port with
+# GREPTIMEDB_LOCAL_IMAGE / GREPTIMEDB_LOCAL_PORT.
+services:
+  greptimedb:
+    image: ${GREPTIMEDB_LOCAL_IMAGE:-greptime/greptimedb:v1.3.2}
+    command: ["standalone", "start", "-c", "/etc/greptimedb/config.toml"]
+    ports:
+      - "${GREPTIMEDB_LOCAL_PORT:-4000}:4000"
+    volumes:
+      - ./config.toml:/etc/greptimedb/config.toml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4000/v1/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
