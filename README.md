@@ -125,7 +125,7 @@ Start with the **[CI/CD overview](docs/cicd/overview.mdx)**: analyze a repositor
 
 Contributors: start at [`main.py`](main.py) for the process entrypoint map.
 
-Run `opensre` to sign in and get started. The first launch activates the hosted model.
+Run `opensre` to sign in and get started. The first launch activates the hosted model. The interactive shell then waits for a connected GitHub account: if GitHub is not connected, it shows **Connect GitHub to continue**. Connect your own account in the dashboard, or ask a workspace admin to connect one for everyone, then choose **I've connected GitHub, continue**. If the sign-in screen returns, `opensre account status` names what is wrong with the session.
 
 ```bash
 opensre
@@ -133,7 +133,7 @@ opensre
 
 Webapp contributors can run `opensre setup --dev` to authenticate through `http://localhost:3000`.
 
-**Interactive shell** — with no subcommand, `opensre` validates your account and starts a REPL (TTY required). You can exit and stay signed out, but the shell only opens for an active account. Describe incidents in plain language, watch the agent work, and use slash commands for session control (`/help`, `/status`, `/cost`, `/sessions`, `/resume`, `/compact`, `/new`, `/exit`) and integrations (`/integrations list`, `/integrations verify`). Ctrl+C cancels an in-flight turn without losing session state. See **[interactive shell commands](https://www.opensre.com/docs/getting-started/interactive-shell-commands)** for the full reference.
+**Interactive shell** — with no subcommand, `opensre` validates your account and GitHub connection, then starts a REPL (TTY required). You can exit and stay signed out, but the shell only opens for an active account with GitHub connected. Describe incidents in plain language, watch the agent work, and use slash commands for session control (`/help`, `/status`, `/cost`, `/sessions`, `/resume`, `/compact`, `/new`, `/exit`) and integrations (`/integrations list`, `/integrations verify`). Ctrl+C cancels an in-flight turn without losing session state. See **[interactive shell commands](https://www.opensre.com/docs/getting-started/interactive-shell-commands)** for the full reference.
 
 **Headless CLI** — run one agent turn non-interactively from a terminal, script, or CI job:
 

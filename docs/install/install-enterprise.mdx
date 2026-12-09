@@ -29,8 +29,11 @@ curl -fsSL https://install.opensre.com | bash -s -- -dc
 opensre
 ```
 
-The browser sign-in activates the account-hosted model. GitHub and production
-systems are still optional integrations; account sign-in does not connect them.
+The browser sign-in activates the account-hosted model. Account sign-in does not
+connect GitHub or production systems. The interactive shell waits for a
+connected GitHub account: if GitHub is not connected, it shows **Connect GitHub
+to continue**, and you connect it in the dashboard before choosing **I've
+connected GitHub, continue**. Production systems stay optional integrations.
 
 ## 4) Manage the organization gateway
 
@@ -43,11 +46,20 @@ Stopping the gateway keeps its configuration and credentials. Remote loops and
 chat integrations remain stopped until an admin starts it again. See
 [Deployment](/guides/deployment#opensre-cloud-managed-gateway).
 
-## 5) Configure integrations locally
+## 5) Configure integrations
 
-Organization-wide hosted connectors are not available in the current CLI
-release. Configure the integrations an engineer or self-hosted gateway needs on
-that machine:
+A signed-in laptop loads the account connections authorized for it, without a
+fleet vault, so it can use hosted connectors the organization has connected in
+the web app. Connect them at [app.opensre.com](https://app.opensre.com) →
+Integrations; account sign-in does not create a connection by itself.
+
+When a service is connected both in the app and locally, the app connection
+wins. To use a local credential instead, disconnect the service in the web app.
+`opensre integrations list` shows whether each connection is `remote` or
+`local`.
+
+Services that exist only on the machine, and machines that are signed out or
+offline, fall back to local configuration:
 
 ```bash
 opensre integrations setup <service>
