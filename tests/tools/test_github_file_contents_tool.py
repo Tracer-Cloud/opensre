@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import mcp_types
 
 from integrations.github.tools.file_contents import get_github_file_contents
 from tests.tools.conftest import BaseToolContract, mock_agent_state
@@ -129,3 +134,56 @@ def test_run_falls_back_to_resource_text_when_structured_content_absent() -> Non
         )
     assert result["available"] is True
     assert result["file"]["content"] == "def main(): pass"
+
+
+def test_run_keeps_the_resource_link_for_a_file_too_large_to_inline() -> None:
+    """github-mcp-server answers files of 1 MB or more with a notice and a resource link."""
+    uri = "repo://org/repo/sha/abc123/contents/data/dump.json"
+    notice = "File data/dump.json is too large to display (2097152 bytes)."
+    link = mcp_types.ResourceLink(
+        uri=uri,
+        name="data/dump.json",
+        title="dump.json",
+        description="File content",
+        mime_type="application/json",
+        size=2097152,
+    )
+
+    @asynccontextmanager
+    async def open_session(_config: object) -> AsyncIterator[Any]:
+        session = MagicMock()
+        session.call_tool = AsyncMock(
+            return_value=mcp_types.CallToolResult(
+                content=[mcp_types.TextContent(text=notice), link]
+            )
+        )
+        yield session
+
+    with (
+        patch("integrations.github.helpers.github_mcp_config_from_env", return_value=None),
+        patch("integrations.github.helpers.build_github_mcp_config", return_value=MagicMock()),
+        patch("integrations.github.mcp._open_github_mcp_session", open_session),
+    ):
+        result = get_github_file_contents(
+            github_connection_origin="webapp",
+            owner="org",
+            repo="repo",
+            path="data/dump.json",
+            github_url="http://mcp",
+            github_mode="streamable-http",
+            github_token="tok",
+        )
+
+    assert result["text"] == notice
+    assert result["content"] == [
+        {"type": "text", "text": notice},
+        {
+            "type": "resource_link",
+            "uri": uri,
+            "name": "data/dump.json",
+            "title": "dump.json",
+            "description": "File content",
+            "mime_type": "application/json",
+            "size": 2097152,
+        },
+    ]

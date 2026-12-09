@@ -652,6 +652,16 @@ def _tool_result_to_dict(result: types.CallToolResult) -> dict[str, Any]:
         if isinstance(item, types.TextContent):
             text_parts.append(item.text)
             content_items.append({"type": "text", "text": item.text})
+        elif isinstance(item, types.ResourceLink):
+            # github-mcp-server returns files of 1 MB or more as a link, not inline content.
+            content_items.append(
+                item.model_dump(
+                    mode="json",
+                    by_alias=False,
+                    include={"type", "uri", "name", "title", "description", "mime_type", "size"},
+                    exclude_none=True,
+                )
+            )
         elif isinstance(item, types.EmbeddedResource):
             resource = item.resource
             if isinstance(resource, types.TextResourceContents):
