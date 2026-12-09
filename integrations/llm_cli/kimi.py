@@ -251,6 +251,19 @@ def _check_kimi_code_auth() -> tuple[bool | None, str]:
     return None, "Could not confirm Kimi credentials from config.toml; the run will verify them."
 
 
+def _is_stream_json(stdout: str) -> bool:
+    """Whether *stdout* is Kimi Code's ``stream-json`` output, not kimi-cli's plain answer.
+
+    Kimi Code starts that output with a JSON record that has a ``role``.
+    """
+    first_line = next((line for line in stdout.splitlines() if line.strip()), "")
+    try:
+        record = json.loads(first_line)
+    except ValueError:
+        return False
+    return isinstance(record, dict) and isinstance(record.get("role"), str)
+
+
 def _final_assistant_message(stdout: str) -> str:
     """The answer in Kimi Code's ``stream-json`` output: one JSON record per line.
 
@@ -480,8 +493,9 @@ class KimiAdapter:
         )
 
     def parse(self, *, stdout: str, stderr: str, returncode: int) -> str:
-        binary = self._resolve_binary()
-        if binary and _kimi_cli(binary) is _KimiCli.KIMI_CODE:
+        # The output shows which CLI ran. The installed binary does not: it can be
+        # replaced by the other CLI while a prompt runs.
+        if _is_stream_json(stdout):
             stdout = _final_assistant_message(stdout)
         return require_nonempty_output(stdout, stderr, returncode, self.explain_failure)
 

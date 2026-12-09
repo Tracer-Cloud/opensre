@@ -425,17 +425,35 @@ def test_build_kimi_code_passes_the_prompt_as_the_option_value(
     assert inv.cwd == "/ws"
 
 
-@patch("integrations.llm_cli.kimi._kimi_cli", return_value=_KimiCli.KIMI_CODE)
-@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
-def test_parse_kimi_code_returns_the_final_assistant_message(
-    _mock_which: MagicMock, _mock_cli: MagicMock
-) -> None:
+def test_parse_kimi_code_returns_the_final_assistant_message() -> None:
     """Text mode decorates the answer (a bullet, indented lines), so the records are parsed."""
     adapter = KimiAdapter()
 
     assert adapter.parse(stdout=_STREAM_JSON_RECORDS, stderr="", returncode=0) == _FINAL_ANSWER
     with pytest.raises(RuntimeError, match="empty output"):
         adapter.parse(stdout=_STREAM_JSON_RECORDS.splitlines()[0], stderr="", returncode=0)
+
+
+# A tool call as OpenSRE asks a CLI model to write it; kimi-cli prints it as the plain answer.
+_PLAIN_TOOL_CALL = '{"tool_calls": [{"id": "c1", "name": "list_files", "input": {"path": "."}}]}'
+
+
+@pytest.mark.parametrize("installed_now", [_KimiCli.KIMI_CODE, _KimiCli.LEGACY])
+@pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [
+        (_STREAM_JSON_RECORDS, _FINAL_ANSWER),
+        ("  hello world  \n", "hello world"),
+        (_PLAIN_TOOL_CALL + "\n", _PLAIN_TOOL_CALL),
+    ],
+)
+@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
+def test_parse_reads_the_output_of_the_cli_that_ran_not_the_one_installed_now(
+    _mock_which: MagicMock, stdout: str, expected: str, installed_now: _KimiCli
+) -> None:
+    """The ``kimi`` binary can be replaced by the other CLI while a prompt runs."""
+    with patch("integrations.llm_cli.kimi._kimi_cli", return_value=installed_now):
+        assert KimiAdapter().parse(stdout=stdout, stderr="", returncode=0) == expected
 
 
 def _stream_kimi_code_run(mock_run: MagicMock) -> list[str]:
@@ -646,9 +664,7 @@ def test_cli_backed_client_raises_after_all_tempfail_retries(
     assert mock_sleep.call_count == _TEMPFAIL_MAX_RETRIES
 
 
-@patch("integrations.llm_cli.kimi._kimi_cli", return_value=_KimiCli.LEGACY)
-@patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
-def test_parse_and_explain_failure(_mock_which: MagicMock, _mock_cli: MagicMock) -> None:
+def test_parse_and_explain_failure() -> None:
     adapter = KimiAdapter()
 
     # Test parse
