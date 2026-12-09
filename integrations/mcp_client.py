@@ -180,11 +180,20 @@ def root_cause_message(exc: BaseException, *, timeout_message: str) -> str:
 def tool_result_to_dict(result: types.CallToolResult) -> dict[str, object]:
     """Normalize an MCP tool result into the shared integration payload shape."""
     text_parts: list[str] = []
-    content_items: list[dict[str, str]] = []
+    content_items: list[dict[str, object]] = []
     for item in result.content:
         if isinstance(item, types.TextContent):
             text_parts.append(item.text)
             content_items.append({"type": "text", "text": item.text})
+        elif isinstance(item, types.ResourceLink):
+            content_items.append(
+                item.model_dump(
+                    mode="json",
+                    by_alias=False,
+                    include={"type", "uri", "name", "title", "description", "mime_type", "size"},
+                    exclude_none=True,
+                )
+            )
         elif isinstance(item, types.EmbeddedResource):
             resource = item.resource
             if isinstance(resource, types.TextResourceContents):

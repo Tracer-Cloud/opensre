@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import mcp_types as types
 import pytest
@@ -59,6 +60,7 @@ class _Session:
                         text="runbook",
                     )
                 ),
+                types.ResourceLink(name="report", uri="reports://ci/latest"),
             ],
             structured_content={"ok": True},
         )
@@ -97,11 +99,44 @@ def test_shared_client_normalizes_list_and_tool_results(monkeypatch: pytest.Monk
         "content": [
             {"type": "text", "text": "ready"},
             {"type": "resource_text", "uri": "file:///runbook.md", "text": "runbook"},
+            {"type": "resource_link", "name": "report", "uri": "reports://ci/latest"},
         ],
         "structured_content": {"ok": True},
         "tool": "status",
         "arguments": {"verbose": True},
     }
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {
+            "title": "CI summary",
+            "description": "Latest run",
+            "mime_type": "application/json",
+            "size": 0,
+        },
+    ],
+)
+def test_shared_client_preserves_resource_link(
+    monkeypatch: pytest.MonkeyPatch, metadata: dict[str, Any]
+) -> None:
+    uri = "file:///reports/ci-summary.json"
+    link = types.ResourceLink(uri=uri, name="ci-summary.json", **metadata)
+    monkeypatch.setattr(mcp_client, "open_mcp_session", _open_session)
+    monkeypatch.setattr(
+        _Session, "call_tool", AsyncMock(return_value=types.CallToolResult(content=[link]))
+    )
+
+    result = mcp_client.call_mcp_tool(_Config(), "report", timeout_call=True, **_session_options())
+
+    assert result["content"] == [
+        {"type": "resource_link", "uri": uri, "name": "ci-summary.json", **metadata}
+    ]
+    assert result["text"] == ""
+    assert result["structured_content"] is None
+    assert result["is_error"] is False
 
 
 def test_shared_client_keeps_vendor_timeout_copy_for_chained_timeout() -> None:
