@@ -26,7 +26,11 @@ from integrations.greptimedb.config import (
 from integrations.greptimedb.instances import connection as default_connection
 from integrations.greptimedb.instances import instances_from_sources, resolve_connection
 from integrations.greptimedb.normalization import epoch_seconds, iso_from_epoch_seconds
-from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
+from integrations.greptimedb.output_masking import (
+    mask_tool_output,
+    masked_tool_unavailable,
+    unmask_tool_input,
+)
 from integrations.greptimedb.sql_builder import (
     ColumnInfo,
     TraceColumns,
@@ -329,6 +333,9 @@ def query_greptimedb_traces(
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Search GreptimeDB spans by service, trace id, or span name over a time window."""
+    instance, table, service, trace_id, span_name = unmask_tool_input(
+        (instance, table, service, trace_id, span_name)
+    )
     connection, instance_name, problem = resolve_connection(
         instance,
         _instances,

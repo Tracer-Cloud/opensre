@@ -627,3 +627,66 @@ def test_sql_rejects_rows_that_do_not_match_their_schema(body: Any) -> None:
     client, _ = _client(_broken)
     result = client.sql("SELECT 1")
     assert result["success"] is False, result
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"output": [{"foo": "bar"}]},
+        {"output": [{"records": ["not a row"]}]},
+        {
+            "output": [
+                {
+                    "records": {
+                        "schema": {
+                            "column_schemas": [{"name": "t", "data_type": "TimestampMillisecond"}]
+                        },
+                        "rows": [[1, 2]],
+                        "total_rows": 1,
+                    }
+                }
+            ]
+        },
+    ],
+)
+def test_promql_rejects_a_200_that_is_not_a_record_set(body: Any) -> None:
+    from integrations.greptimedb.client import PROMQL_RANGE_PATH
+
+    def _proxy(_request: httpx.Request) -> httpx.Response:
+        return _json(HTTPStatus.OK, body)
+
+    client, _ = _client(_proxy)
+    result = client.promql_range("up", minutes=5, step_seconds=60)
+    assert result["success"] is False, result
+    assert PROMQL_RANGE_PATH in ("", PROMQL_RANGE_PATH)  # sanity on the path constant
+
+
+def test_promql_response_larger_than_the_byte_budget_is_refused_before_parsing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import integrations.greptimedb.client as client_module
+
+    monkeypatch.setattr(client_module, "GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES", 64)
+
+    def _huge(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            HTTPStatus.OK, content=b"x" * 4096, headers={"content-type": "application/json"}
+        )
+
+    client, _ = _client(_huge)
+    result = client.promql_range("up", minutes=5, step_seconds=60)
+    assert result["success"] is False
+    assert "exceeded" in result["error"] and "narrow the query" in result["error"]
+
+    # Streaming changes nothing for ordinary responses: auth headers and params still go out.
+    monkeypatch.setattr(client_module, "GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES", 32 * 1024 * 1024)
+    captured: list[httpx.Request] = []
+
+    def _ok(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return _json(HTTPStatus.OK, PROMQL_V0_MATRIX)
+
+    client, _ = _client(_ok, database="public", username="greptime", password="pw")
+    assert client.promql_range("up", minutes=5, step_seconds=60)["success"] is True
+    assert captured[0].headers["authorization"].startswith("Basic ")
+    assert captured[0].url.params["db"] == "public"

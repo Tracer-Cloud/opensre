@@ -662,6 +662,21 @@ if TYPE_CHECKING:
         GRAFANA_VERIFY_SSL_ENV as GRAFANA_VERIFY_SSL_ENV,
     )
     from config.constants.greptimedb import (
+        DEFAULT_GREPTIMEDB_LOGS_TABLE as DEFAULT_GREPTIMEDB_LOGS_TABLE,
+    )
+    from config.constants.greptimedb import (
+        DEFAULT_GREPTIMEDB_MAX_RESULTS as DEFAULT_GREPTIMEDB_MAX_RESULTS,
+    )
+    from config.constants.greptimedb import (
+        DEFAULT_GREPTIMEDB_PROMQL_STEP_SECONDS as DEFAULT_GREPTIMEDB_PROMQL_STEP_SECONDS,
+    )
+    from config.constants.greptimedb import (
+        DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS as DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
+    )
+    from config.constants.greptimedb import (
+        DEFAULT_GREPTIMEDB_TRACES_TABLE as DEFAULT_GREPTIMEDB_TRACES_TABLE,
+    )
+    from config.constants.greptimedb import (
         GREPTIMEDB_DATABASE_ENV as GREPTIMEDB_DATABASE_ENV,
     )
     from config.constants.greptimedb import (
@@ -671,7 +686,16 @@ if TYPE_CHECKING:
         GREPTIMEDB_LOGS_TABLE_ENV as GREPTIMEDB_LOGS_TABLE_ENV,
     )
     from config.constants.greptimedb import (
+        GREPTIMEDB_MAX_PROMQL_POINTS as GREPTIMEDB_MAX_PROMQL_POINTS,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES as GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES,
+    )
+    from config.constants.greptimedb import (
         GREPTIMEDB_MAX_RESULTS_ENV as GREPTIMEDB_MAX_RESULTS_ENV,
+    )
+    from config.constants.greptimedb import (
+        GREPTIMEDB_MAX_RESULTS_HARD_CAP as GREPTIMEDB_MAX_RESULTS_HARD_CAP,
     )
     from config.constants.greptimedb import (
         GREPTIMEDB_PASSWORD_ENV as GREPTIMEDB_PASSWORD_ENV,

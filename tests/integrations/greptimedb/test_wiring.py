@@ -111,7 +111,11 @@ def test_banner_lists_env_configured_instances(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_env_var_names_are_re_exported_from_the_constants_package() -> None:
-    names = sorted(name for name in constants.__all__ if name.startswith("GREPTIMEDB_"))
+    names = sorted(
+        name
+        for name in constants.__all__
+        if name.startswith("GREPTIMEDB_") and name.endswith("_ENV")
+    )
     assert names == [
         "GREPTIMEDB_DATABASE_ENV",
         "GREPTIMEDB_INSTANCES_ENV",
@@ -127,6 +131,28 @@ def test_env_var_names_are_re_exported_from_the_constants_package() -> None:
         assert EXPORTS.get(name) == "greptimedb", name
         assert getattr(constants, name) == name.removesuffix("_ENV")
     assert constants.GREPTIMEDB_INSTANCES_ENV == "GREPTIMEDB_INSTANCES"
+    # Shared static constants live in the same leaf module and resolve through the same lazy loader.
+    shared = [
+        name
+        for name in constants.__all__
+        if name.startswith("GREPTIMEDB_") and not name.endswith("_ENV")
+    ] + [name for name in constants.__all__ if name.startswith("DEFAULT_GREPTIMEDB_")]
+    assert sorted(shared) == sorted(
+        [
+            "GREPTIMEDB_MAX_PROMQL_POINTS",
+            "GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES",
+            "GREPTIMEDB_MAX_RESULTS_HARD_CAP",
+            "DEFAULT_GREPTIMEDB_LOGS_TABLE",
+            "DEFAULT_GREPTIMEDB_MAX_RESULTS",
+            "DEFAULT_GREPTIMEDB_PROMQL_STEP_SECONDS",
+            "DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS",
+            "DEFAULT_GREPTIMEDB_TRACES_TABLE",
+        ]
+    )
+    for name in shared:
+        assert EXPORTS.get(name) == "greptimedb", name
+    assert constants.GREPTIMEDB_MAX_RESULTS_HARD_CAP == 200
+    assert constants.DEFAULT_GREPTIMEDB_LOGS_TABLE == "opentelemetry_logs"
 
 
 def test_configured_services_sees_a_store_record(monkeypatch: pytest.MonkeyPatch) -> None:

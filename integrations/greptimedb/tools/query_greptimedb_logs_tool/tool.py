@@ -30,7 +30,11 @@ from integrations.greptimedb.config import (
 from integrations.greptimedb.instances import connection as default_connection
 from integrations.greptimedb.instances import instances_from_sources, resolve_connection
 from integrations.greptimedb.normalization import epoch_seconds, iso_from_epoch_seconds
-from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
+from integrations.greptimedb.output_masking import (
+    mask_tool_output,
+    masked_tool_unavailable,
+    unmask_tool_input,
+)
 from integrations.greptimedb.sql_builder import (
     ColumnInfo,
     LogColumns,
@@ -143,9 +147,14 @@ def _normalize_logs(
 ) -> dict[str, Any]:
     types = {column.name: column.data_type for column in column_info}
     logs = [_normalize_record(record, columns, types) for record in result.get("records", [])]
-    compacted_logs = compact_logs(logs, limit=DEFAULT_LIMIT)
-    compacted_errors = compact_logs([log for log in logs if _is_error(log)], limit=30)
-    total = int(result.get("row_count", len(logs)))
+    # The SQL path fetches one lookahead row past the limit, so a page that
+    # filled the limit is known to be incomplete rather than merely full.
+    received = len(logs)
+    truncated = received > limit
+    kept = logs[:limit]
+    compacted_logs = compact_logs(kept, limit=limit)
+    compacted_errors = compact_logs([log for log in kept if _is_error(log)], limit=min(30, limit))
+    total = int(result.get("row_count", received))
     output: dict[str, Any] = {
         "source": SOURCE,
         "available": True,
@@ -157,6 +166,7 @@ def _normalize_logs(
         "error_logs": compacted_errors,
         "total": total,
         "effective_limit": limit,
+        "truncated": truncated,
         "columns": {
             "time": columns.time,
             "message": columns.message,
@@ -167,9 +177,15 @@ def _normalize_logs(
             "service_json": columns.service_json,
         },
     }
-    summary = summarize_counts(total, len(compacted_logs), "logs")
-    if summary:
-        output["truncation_note"] = summary
+    if truncated:
+        output["truncation_note"] = (
+            f"more than {limit} logs match the window; showing {len(compacted_logs)} — narrow "
+            "with service, severity or keywords, or raise `limit`"
+        )
+    else:
+        summary = summarize_counts(total, len(compacted_logs), "logs")
+        if summary:
+            output["truncation_note"] = summary
     return cast(dict[str, Any], mask_tool_output(output))
 
 
@@ -180,7 +196,7 @@ def _instance_suffix(output: dict[str, Any]) -> str:
 
 
 def _map_query_greptimedb_logs(
-    evidence: dict[str, Any], output: dict[str, Any], tool_input: dict[str, Any]
+    evidence: dict[str, Any], output: dict[str, Any], _tool_input: dict[str, Any]
 ) -> None:
     """Cite how many log lines came back, how many were errors, and for which target."""
     if not output.get("available"):
@@ -189,8 +205,7 @@ def _map_query_greptimedb_logs(
     if not logs:
         return
     total = int(output.get("total", len(logs)))
-    limit = int(output.get("effective_limit") or tool_input.get("limit") or DEFAULT_LIMIT)
-    label = f"{total}+" if total >= max(limit, 1) else str(total)
+    label = f"{total}+" if output.get("truncated") else str(total)
     summary = f"{label} log(s)"
     error_count = len(output.get("error_logs") or [])
     if error_count:
@@ -299,6 +314,9 @@ def query_greptimedb_logs(
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Search GreptimeDB logs with structured filters over a time window."""
+    instance, table, service, severity, keywords, trace_id = unmask_tool_input(
+        (instance, table, service, severity, keywords, trace_id)
+    )
     words = _as_keywords(keywords)
     connection, instance_name, problem = resolve_connection(
         instance,
@@ -391,7 +409,7 @@ def query_greptimedb_logs(
                 severity=severity,
                 keywords=words,
                 trace_id=trace_id,
-                limit=effective_limit,
+                limit=effective_limit + 1,  # one lookahead row marks a full page as truncated
             )
         except ValueError as exc:
             # UnsupportedFilter: the table cannot express a requested filter.

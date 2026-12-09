@@ -23,7 +23,11 @@ from integrations.greptimedb.config import (
 )
 from integrations.greptimedb.instances import connection as default_connection
 from integrations.greptimedb.instances import instances_from_sources, resolve_connection
-from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
+from integrations.greptimedb.output_masking import (
+    mask_tool_output,
+    masked_tool_unavailable,
+    unmask_tool_input,
+)
 from integrations.greptimedb.sql_builder import (
     describe_records_to_columns,
     quote_qualified_name,
@@ -155,6 +159,7 @@ def list_greptimedb_tables(
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """List GreptimeDB databases/tables, or describe one table."""
+    instance, schema, table = unmask_tool_input((instance, schema, table))
     connection, instance_name, problem = resolve_connection(
         instance,
         _instances,

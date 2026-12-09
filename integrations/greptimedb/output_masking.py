@@ -33,7 +33,10 @@ from typing import Any, Protocol
 from core.tool_framework.utils import tool_unavailable
 from infrastructure.safety.masking import MaskingPolicy, MaskingRules
 
-MASKING_ENABLED_ENV = "OPENSRE_MASK_ENABLED"
+# The masking environment names are owned by the masking package, never re-declared here.
+_MASKING_ENABLED_ENV = MaskingPolicy._ENV_ENABLED
+_MASKING_KINDS_ENV = MaskingPolicy._ENV_KINDS
+_MASKING_EXTRA_REGEX_ENV = MaskingPolicy._ENV_EXTRA_REGEX
 
 
 class MaskingMisconfiguredError(RuntimeError):
@@ -48,6 +51,9 @@ class _Rules(Protocol):
 
     def mask_value(self, value: Any) -> Any:
         """Mask strings anywhere in a structure, mapping keys included."""
+
+    def unmask_value(self, value: Any) -> Any:
+        """Restore known placeholders anywhere in a structure (model-supplied arguments)."""
 
     @property
     def placeholder_map(self) -> dict[str, str]:
@@ -78,6 +84,9 @@ class _IdentityRules:
     def mask_value(self, value: Any) -> Any:
         return value
 
+    def unmask_value(self, value: Any) -> Any:
+        return value
+
     @property
     def placeholder_map(self) -> dict[str, str]:
         return {}
@@ -97,6 +106,10 @@ class _SharedRules:
     def mask_value(self, value: Any) -> Any:
         with self._lock:
             return _mask_value_with_keys(self._rules, value)
+
+    def unmask_value(self, value: Any) -> Any:
+        # Restoring only reads the learned map, so it needs no lock.
+        return self._rules.unmask_value(value)
 
     @property
     def placeholder_map(self) -> dict[str, str]:
@@ -118,6 +131,10 @@ class _MisconfiguredRules:
         del value
         raise MaskingMisconfiguredError(self._problem)
 
+    def unmask_value(self, value: Any) -> Any:
+        # Input restoration never withholds; only the output side fails closed.
+        return value
+
     @property
     def placeholder_map(self) -> dict[str, str]:
         return {}
@@ -129,14 +146,14 @@ _FINGERPRINT: tuple[str, ...] | None = None
 
 
 def _masking_enabled() -> bool:
-    return os.getenv(MASKING_ENABLED_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.getenv(_MASKING_ENABLED_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _environment_fingerprint() -> tuple[str, ...]:
     """The raw masking variables — compared, never parsed, so a malformed value cannot raise here."""
     return tuple(
         os.getenv(name, "")
-        for name in (MASKING_ENABLED_ENV, "OPENSRE_MASK_KINDS", "OPENSRE_MASK_EXTRA_REGEX")
+        for name in (_MASKING_ENABLED_ENV, _MASKING_KINDS_ENV, _MASKING_EXTRA_REGEX_ENV)
     )
 
 
@@ -185,16 +202,29 @@ def mask_tool_output[V](value: V) -> V:
     return typing.cast(V, current_masking_rules().mask_value(value))
 
 
+def unmask_tool_input[V](value: V) -> V:
+    """Restore known placeholders in a model-supplied argument.
+
+    Masked output names a schema ``<HOSTNAME_0>``; the model's next call echoes
+    that placeholder back. Restoring it here — with the same mapping that masked
+    the output — lets the follow-up query target the real name. Text that is not
+    a known placeholder passes through untouched.
+    """
+    import typing
+
+    return typing.cast(V, current_masking_rules().unmask_value(value))
+
+
 def masked_tool_unavailable(source: str, error: str, **extra: Any) -> dict[str, Any]:
     """The standard unavailable envelope, masked — failure text is model input too."""
     return mask_tool_output(tool_unavailable(source, error, **extra))
 
 
 __all__ = [
-    "MASKING_ENABLED_ENV",
     "MaskingMisconfiguredError",
     "current_masking_rules",
     "mask_tool_output",
     "masked_tool_unavailable",
     "reset_masking_for_tests",
+    "unmask_tool_input",
 ]

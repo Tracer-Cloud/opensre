@@ -17,6 +17,12 @@ from typing import Any
 
 import httpx
 
+from config.constants.greptimedb import (
+    DEFAULT_GREPTIMEDB_PROMQL_STEP_SECONDS as DEFAULT_PROMQL_STEP_SECONDS,
+)
+from config.constants.greptimedb import (
+    GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES,
+)
 from integrations.greptimedb.config import GreptimeDBConfig
 from integrations.greptimedb.normalization import (
     column_schemas_from_sql_payload,
@@ -37,7 +43,6 @@ PROMQL_PATH = "/v1/promql"
 PROMQL_RANGE_PATH = "/v1/promql/range"
 HEALTH_PATH = "/v1/health"
 PROBE_SQL = "SELECT 1"
-DEFAULT_PROMQL_STEP_SECONDS = 60
 
 _AUTH_REJECTED_HINT = (
     "Check GREPTIMEDB_USERNAME/GREPTIMEDB_PASSWORD against the database's credentials."
@@ -301,25 +306,60 @@ class GreptimeDBClient:
         base = self._base_url()
         try:
             client = self._get_client()
-            response = client.get(
-                f"{base}{legacy_path}",
-                headers=self._headers(),
-                params={**self._params(), **legacy_params},
+            response = self._get_bounded(
+                client, f"{base}{legacy_path}", {**self._params(), **legacy_params}
             )
-            if self._needs_current_promql_route(response):
-                response = client.get(
-                    f"{base}{fallback_path}",
-                    headers=self._headers(),
-                    params={**self._params(), **fallback_params},
+            if isinstance(response, httpx.Response) and self._needs_current_promql_route(response):
+                response = self._get_bounded(
+                    client, f"{base}{fallback_path}", {**self._params(), **fallback_params}
                 )
         except httpx.HTTPError as exc:
             return {"success": False, "error": _transport_error(type(exc).__name__)}
+        if not isinstance(response, httpx.Response):
+            return {"success": False, "error": response}
         if response.status_code != HTTPStatus.OK:
             return failure(response)
         try:
             return parse_promql_payload(response.json())
         except ValueError:
             return {"success": False, "error": "GreptimeDB returned a non-JSON response."}
+
+    def _get_bounded(
+        self, client: httpx.Client, url: str, params: dict[str, str]
+    ) -> httpx.Response | str:
+        """GET *url* streaming, refusing a body larger than ``GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES``.
+
+        The series cap is applied after parsing, so a broad query (thousands of
+        series) would otherwise be downloaded and grouped in full before most of
+        it is dropped. Bounding the bytes read bounds the work; the error names
+        the remedy. A non-200 body is read whole (error pages are small).
+        """
+        limit = GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES
+        with client.stream("GET", url, headers=self._headers(), params=params) as response:
+            if response.status_code != HTTPStatus.OK:
+                response.read()
+                return httpx.Response(
+                    status_code=response.status_code,
+                    headers=response.headers,
+                    content=response.content,
+                    request=response.request,
+                )
+            chunks: list[bytes] = []
+            size = 0
+            for chunk in response.iter_bytes():
+                size += len(chunk)
+                if size > limit:
+                    return (
+                        f"PromQL response exceeded {limit // (1024 * 1024)} MiB before it was fully read; "
+                        "narrow the query (more specific label selectors, a larger step, or a shorter window)"
+                    )
+                chunks.append(chunk)
+            return httpx.Response(
+                status_code=response.status_code,
+                headers=response.headers,
+                content=b"".join(chunks),
+                request=response.request,
+            )
 
     @staticmethod
     def _needs_current_promql_route(response: httpx.Response) -> bool:
@@ -339,6 +379,7 @@ class GreptimeDBClient:
 
 __all__ = [
     "DEFAULT_PROMQL_STEP_SECONDS",
+    "GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES",
     "HEALTH_PATH",
     "PROMQL_PATH",
     "PROMQL_RANGE_PATH",

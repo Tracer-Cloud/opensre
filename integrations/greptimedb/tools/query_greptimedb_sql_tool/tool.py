@@ -32,7 +32,11 @@ from integrations.greptimedb.normalization import (
     json_safe_rows,
     rows_as_records,
 )
-from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
+from integrations.greptimedb.output_masking import (
+    mask_tool_output,
+    masked_tool_unavailable,
+    unmask_tool_input,
+)
 from integrations.greptimedb.sql_guard import guard_statement, is_wrappable, refusal_message
 
 SOURCE = "greptimedb_sql"
@@ -156,6 +160,7 @@ def query_greptimedb_sql(
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Run one read-only SQL statement against GreptimeDB."""
+    instance, sql = unmask_tool_input((instance, sql))
     connection, instance_name, problem = resolve_connection(
         instance,
         _instances,

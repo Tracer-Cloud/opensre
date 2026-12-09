@@ -195,8 +195,25 @@ def series_from_columns(
 def parse_promql_payload(payload: Any) -> dict[str, Any]:
     """Normalize either PromQL wire format into ``{series, series_count, result_type}``."""
     if isinstance(payload, dict) and isinstance(payload.get("output"), list):
+        # 1.x answers PromQL in the SQL columnar shape; anything else that carries
+        # an ``output`` key is not a result (a gateway page, a malformed body) and
+        # must not read as "no series matched".
+        if not has_record_set(payload):
+            return {
+                "success": False,
+                "error": "GreptimeDB returned a PromQL response without a record set.",
+            }
         column_schemas = column_schemas_from_sql_payload(payload)
-        series = series_from_columns(column_schemas, rows_from_sql_payload(payload))
+        rows = rows_from_sql_payload(payload)
+        if rows and (not column_schemas or any(len(row) != len(column_schemas) for row in rows)):
+            return {
+                "success": False,
+                "error": (
+                    "GreptimeDB returned PromQL rows that do not match their column schema "
+                    f"({len(column_schemas)} columns, {len(rows)} rows)"
+                ),
+            }
+        series = series_from_columns(column_schemas, rows)
         return {
             "success": True,
             "result_type": "matrix",

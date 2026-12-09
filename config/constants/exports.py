@@ -326,6 +326,15 @@ EXPORTS: dict[str, str] = {
     "GRAFANA_TEMPO_DATASOURCE_UID_ENV": "grafana",
     "GRAFANA_VERIFY_SSL_ENV": "grafana",
     # greptimedb
+    # greptimedb
+    "DEFAULT_GREPTIMEDB_LOGS_TABLE": "greptimedb",
+    "DEFAULT_GREPTIMEDB_MAX_RESULTS": "greptimedb",
+    "DEFAULT_GREPTIMEDB_PROMQL_STEP_SECONDS": "greptimedb",
+    "DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS": "greptimedb",
+    "DEFAULT_GREPTIMEDB_TRACES_TABLE": "greptimedb",
+    "GREPTIMEDB_MAX_PROMQL_POINTS": "greptimedb",
+    "GREPTIMEDB_MAX_PROMQL_RESPONSE_BYTES": "greptimedb",
+    "GREPTIMEDB_MAX_RESULTS_HARD_CAP": "greptimedb",
     "GREPTIMEDB_DATABASE_ENV": "greptimedb",
     "GREPTIMEDB_INSTANCES_ENV": "greptimedb",
     "GREPTIMEDB_LOGS_TABLE_ENV": "greptimedb",

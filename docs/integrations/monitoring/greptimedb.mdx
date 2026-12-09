@@ -87,7 +87,7 @@ Every tool takes an optional `instance` argument naming one of these. Without it
 | `start` / `end` |  | Absolute window instead — ISO-8601 (`2026-12-07T14:05:00Z`) or epoch seconds; `end` defaults to now and requires `start`. Both ends are applied as a half-open interval `[start, end)` with subsecond precision, so late-arriving telemetry outside the window is excluded |
 | `limit` |  | Default `50` |
 
-Returns `logs` (newest first), the `error_logs` subset, the column mapping it used, and a `truncation_note` when more rows matched than returned.
+Returns `logs` (newest first), the `error_logs` subset, the column mapping it used, and `truncated` / `truncation_note` when more rows matched than returned (one row past `limit` is fetched, so a full page is reported as incomplete rather than merely full).
 
 ### `query_greptimedb_metrics`
 
@@ -97,7 +97,7 @@ Returns `logs` (newest first), the `error_logs` subset, the column mapping it us
 | `instance` |  | Named connection (see the logs tool) |
 | `time_range_minutes` |  | Default `60`; relative window ending now |
 | `start` / `end` |  | Absolute window (see the logs tool) |
-| `step_seconds` |  | Default `60`. A window that would ask the backend for more than 20,000 evaluations per series is coarsened to the finest step that fits, and the result reports the effective step |
+| `step_seconds` |  | Default `60`. A window that would ask the backend for more than 20,000 evaluations per series is coarsened to the finest step that fits, and the result reports the effective step; a response larger than 32 MiB is refused with a hint to narrow the query |
 | `limit` |  | Most recent points kept per series (default `100`) |
 
 Returns `series` (`{metric, values: [[epoch_seconds, value], …]}`) and a `summary` with `last`/`min`/`max` per series.

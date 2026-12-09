@@ -16,9 +16,14 @@ from typing import Any
 from pydantic import Field, field_validator
 
 from config.constants.greptimedb import (
+    DEFAULT_GREPTIMEDB_LOGS_TABLE,
+    DEFAULT_GREPTIMEDB_MAX_RESULTS,
+    DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
+    DEFAULT_GREPTIMEDB_TRACES_TABLE,
     GREPTIMEDB_DATABASE_ENV,
     GREPTIMEDB_LOGS_TABLE_ENV,
     GREPTIMEDB_MAX_RESULTS_ENV,
+    GREPTIMEDB_MAX_RESULTS_HARD_CAP,
     GREPTIMEDB_PASSWORD_ENV,
     GREPTIMEDB_TIMEOUT_SECONDS_ENV,
     GREPTIMEDB_TRACES_TABLE_ENV,
@@ -36,20 +41,6 @@ from integrations._validators import (
 )
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS = 10.0
-DEFAULT_GREPTIMEDB_MAX_RESULTS = 100
-#: Hard ceiling on any row cap, so a model-supplied ``limit`` can never ask the
-#: server for an unbounded page.
-GREPTIMEDB_MAX_RESULTS_HARD_CAP = 200
-#: Where GreptimeDB's OTLP ingestion writes log records (verified on v1.3.2:
-#: ``timestamp``, ``severity_text``, ``body``, ``trace_id``, JSON attributes).
-#: Configurable for custom pipelines, which may name their table differently.
-DEFAULT_GREPTIMEDB_LOGS_TABLE = "opentelemetry_logs"
-#: Where GreptimeDB's OTLP ingestion writes spans (``trace_id``, ``span_id``,
-#: ``parent_span_id`` null for roots, ``service_name``, ``span_name``,
-#: ``duration_nano``, ``span_status_code``).
-DEFAULT_GREPTIMEDB_TRACES_TABLE = "opentelemetry_traces"
 
 
 class GreptimeDBConfig(StrictConfigModel):
@@ -244,11 +235,6 @@ def clamp_limit(limit: int, max_results: int) -> int:
 
 
 __all__ = [
-    "DEFAULT_GREPTIMEDB_LOGS_TABLE",
-    "DEFAULT_GREPTIMEDB_MAX_RESULTS",
-    "DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS",
-    "DEFAULT_GREPTIMEDB_TRACES_TABLE",
-    "GREPTIMEDB_MAX_RESULTS_HARD_CAP",
     "GreptimeDBConfig",
     "build_greptimedb_config",
     "clamp_limit",

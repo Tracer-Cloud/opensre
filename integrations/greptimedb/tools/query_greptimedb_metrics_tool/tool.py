@@ -10,12 +10,18 @@ from __future__ import annotations
 import math
 from typing import Any, cast
 
+from config.constants.greptimedb import (
+    DEFAULT_GREPTIMEDB_PROMQL_STEP_SECONDS as DEFAULT_PROMQL_STEP_SECONDS,
+)
+from config.constants.greptimedb import (
+    GREPTIMEDB_MAX_PROMQL_POINTS,
+)
 from core.domain.types.evidence import record_evidence_entry
 from core.tool import SideEffectLevel
 from core.tool_framework import tool
 from infrastructure.text.truncation import truncate
 from integrations.greptimedb.availability import greptimedb_available_or_backend
-from integrations.greptimedb.client import DEFAULT_PROMQL_STEP_SECONDS, GreptimeDBClient
+from integrations.greptimedb.client import GreptimeDBClient
 from integrations.greptimedb.config import (
     DEFAULT_GREPTIMEDB_MAX_RESULTS,
     DEFAULT_GREPTIMEDB_TIMEOUT_SECONDS,
@@ -25,16 +31,17 @@ from integrations.greptimedb.config import (
 )
 from integrations.greptimedb.instances import connection as default_connection
 from integrations.greptimedb.instances import instances_from_sources, resolve_connection
-from integrations.greptimedb.output_masking import mask_tool_output, masked_tool_unavailable
+from integrations.greptimedb.output_masking import (
+    mask_tool_output,
+    masked_tool_unavailable,
+    unmask_tool_input,
+)
 from integrations.greptimedb.time_window import TimeWindow, resolve_time_window
 
 SOURCE = "greptimedb_metrics"
 EVIDENCE_LABEL = "GreptimeDB Metrics"
 DEFAULT_LIMIT = 100
-#: Evaluations a single range query may ask the backend for per series. A seven-day
-#: window at a one-second step would otherwise request ~605,000 evaluations and
-#: download them before the tool kept the last ``limit`` points.
-MAX_PROMQL_POINTS = 20_000
+MAX_PROMQL_POINTS = GREPTIMEDB_MAX_PROMQL_POINTS
 _QUERY_TRUNCATE_LEN = 120
 _NOT_CONFIGURED = (
     "GreptimeDB is not configured. Run `opensre integrations setup greptimedb` "
@@ -267,6 +274,7 @@ def query_greptimedb_metrics(
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Run a PromQL range query against GreptimeDB over a time window."""
+    instance, query = unmask_tool_input((instance, query))
     expression = (query or "").strip()
     if not expression:
         return masked_tool_unavailable(SOURCE, "A PromQL `query` is required.", series=[])

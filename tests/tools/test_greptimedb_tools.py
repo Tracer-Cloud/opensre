@@ -271,6 +271,7 @@ def test_logs_tool_builds_a_quoted_time_bounded_query_and_normalizes_rows(
     )
     assert result["available"] is True, result
     assert result["total"] == 3 and result["effective_limit"] == 25
+    assert result["truncated"] is False
     assert result["logs"][0]["timestamp"] == "2026-11-29T14:28:21+00:00"
     assert result["logs"][0]["severity"] == "ERROR"
     assert result["logs"][0]["attributes"] == {"http.status_code": 500}
@@ -287,7 +288,7 @@ def test_logs_tool_builds_a_quoted_time_bounded_query_and_normalizes_rows(
         "lower(\"severity\") IN ('error', 'err', 'fatal', 'critical', 'crit')",
         "\"service_name\" = 'checkout'",
         "(lower(\"message\") LIKE lower('%timeout%') AND lower(\"message\") LIKE lower('%refused%'))",
-        'ORDER BY "time" DESC LIMIT 25',
+        'ORDER BY "time" DESC LIMIT 26',  # limit + one lookahead row
     ):
         assert fragment in select, select
     assert "trace_id" not in select
@@ -387,7 +388,19 @@ def test_logs_evidence_mapper_cites_counts_and_truncation() -> None:
         },
         {"limit": 50},
     )
-    assert "50+ log(s), 1 error(s) for checkout" in evidence[CATALOG_ENTRIES_KEY][-1]["summary"]
+    assert "50 log(s), 1 error(s) for checkout" in evidence[CATALOG_ENTRIES_KEY][-1]["summary"]
+    capped = {
+        "available": True,
+        "logs": logs,
+        "error_logs": logs[:1],
+        "total": 51,
+        "truncated": True,
+        "effective_limit": 50,
+        "service": "checkout",
+    }
+    evidence = {}
+    _map_query_greptimedb_logs(evidence, capped, {"limit": 50})
+    assert "51+ log(s), 1 error(s) for checkout" in evidence[CATALOG_ENTRIES_KEY][-1]["summary"]
     assert evidence["greptimedb_logs"] == logs
     empty: dict[str, Any] = {}
     _map_query_greptimedb_logs(empty, {"available": True, "logs": []}, {})
@@ -1934,7 +1947,9 @@ def test_every_tool_routes_a_named_instance_and_refuses_unknown_names(
     statements = [sql for _host, sql in hits]
     if tool_name == "query_greptimedb_logs":
         assert 'DESCRIBE "stage_logs"' in statements, statements
-        assert any('"stage_logs"' in sql and "LIMIT 3" in sql for sql in statements), statements
+        assert any('"stage_logs"' in sql and "LIMIT 4" in sql for sql in statements), (
+            statements
+        )  # cap 3 + lookahead
     if tool_name == "query_greptimedb_traces":
         assert 'DESCRIBE "stage_spans"' in statements, statements
         assert any('"stage_spans"' in sql and "LIMIT 3" in sql for sql in statements), statements
@@ -1956,8 +1971,8 @@ def test_every_tool_routes_a_named_instance_and_refuses_unknown_names(
     assert hits and all(host == "greptimedb.test" for host, _sql in hits), hits
     if tool_name == "query_greptimedb_logs":
         assert any(
-            '"prod_logs"' in sql and "LIMIT 100" in sql for sql in (_sql for _h, _sql in hits)
-        ), hits
+            '"prod_logs"' in sql and "LIMIT 101" in sql for sql in (_sql for _h, _sql in hits)
+        ), hits  # ceiling 100 + lookahead
 
     # An explicit table still wins over the instance's configured one.
     hits.clear()
@@ -2222,3 +2237,142 @@ def test_trace_error_status_matching_is_exact(value: Any, expected: bool) -> Non
     from integrations.greptimedb.tools.query_greptimedb_traces_tool.tool import _is_error
 
     assert _is_error(value) is expected
+
+
+# ---------------------------------------------------------------------------
+# Greptile review: placeholder round trip, log limit, lookahead, response bounds
+# ---------------------------------------------------------------------------
+
+
+def test_masked_placeholders_are_restored_on_the_way_back_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Masked discovery output names a schema ``<HOSTNAME_0>``; the follow-up call must target the real one."""
+    from integrations.greptimedb.output_masking import reset_masking_for_tests
+
+    monkeypatch.setenv("OPENSRE_MASK_ENABLED", "true")
+    monkeypatch.setenv("OPENSRE_MASK_KINDS", "hostname")
+    reset_masking_for_tests()
+    real = "ip-10-0-0-7.ec2.internal"
+    seen: list[str] = []
+
+    def _handle(request: httpx.Request) -> httpx.Response:
+        sql = parse_qs(request.content.decode())["sql"][0]
+        seen.append(sql)
+        if sql.startswith("SHOW"):
+            return httpx.Response(
+                HTTPStatus.OK,
+                json={
+                    "output": [
+                        {
+                            "records": {
+                                "schema": {
+                                    "column_schemas": [{"name": "Database", "data_type": "String"}]
+                                },
+                                "rows": [["public"]],
+                                "total_rows": 1,
+                            }
+                        }
+                    ]
+                },
+            )
+        if "information_schema" in sql:
+            unfiltered = "table_schema = " not in sql
+            rows = [[real, "orders", "BASE TABLE"]] if unfiltered or real in sql else []
+            return httpx.Response(
+                HTTPStatus.OK,
+                json={
+                    "output": [
+                        {
+                            "records": {
+                                "schema": _TABLES_SCHEMA,
+                                "rows": rows,
+                                "total_rows": len(rows),
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(HTTPStatus.OK, json=_DESCRIBE_LOGS)
+
+    monkeypatch.setattr(
+        GreptimeDBClient,
+        "_get_client",
+        lambda self: httpx.Client(
+            base_url=self.config.endpoint, transport=httpx.MockTransport(_handle)
+        ),
+    )
+    listed = list_greptimedb_tables(**_CONFIG)
+    masked_schema = listed["tables"][0]["schema"]
+    assert masked_schema == "<HOSTNAME_0>" and real not in json.dumps(listed)
+
+    # The model echoes the placeholder: the query must carry the original name.
+    narrowed = list_greptimedb_tables(schema=masked_schema, **_CONFIG)
+    assert narrowed["available"] is True and narrowed["count"] == 1, narrowed
+    assert any(real in sql for sql in seen[1:]), seen[1:]
+    assert masked_schema not in " ".join(seen[1:])
+
+    # Same for a filter inside free-form SQL and for the logs `service` argument.
+    query_greptimedb_sql(
+        sql=f"SELECT * FROM information_schema.tables WHERE table_schema = '{masked_schema}'",
+        **_CONFIG,
+    )
+    assert any(f"table_schema = '{real}'" in sql for sql in seen), seen[-1]
+    query_greptimedb_logs(table="logs", service=masked_schema, **_CONFIG)
+    assert any(f"\"service_name\" = '{real}'" in sql for sql in seen), seen[-1]
+
+
+def test_logs_limit_above_the_default_is_honoured(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [
+        [1795962501000000000 + i, f"line {i}", "INFO", "checkout", "", "host", 200]
+        for i in range(120)
+    ]
+
+    def _handle(request: httpx.Request) -> httpx.Response:
+        sql = parse_qs(request.content.decode())["sql"][0]
+        if sql.startswith("DESCRIBE"):
+            return httpx.Response(HTTPStatus.OK, json=_DESCRIBE_LOGS)
+        return httpx.Response(
+            HTTPStatus.OK,
+            json={
+                "output": [
+                    {
+                        "records": {
+                            "schema": _LOG_ROWS["output"][0]["records"]["schema"],
+                            "rows": rows,
+                            "total_rows": len(rows),
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(
+        GreptimeDBClient,
+        "_get_client",
+        lambda self: httpx.Client(
+            base_url=self.config.endpoint, transport=httpx.MockTransport(_handle)
+        ),
+    )
+    result = query_greptimedb_logs(table="logs", limit=100, **{**_CONFIG, "max_results": 200})
+    assert result["available"] is True and result["effective_limit"] == 100
+    assert len(result["logs"]) == 100, len(result["logs"])  # not cut to the old hard-coded 50
+    assert result["truncated"] is True and "more than 100 logs match" in result["truncation_note"]
+    # Exactly `limit` rows is a complete page, not a truncated one.
+    rows[:] = rows[:40]
+    exact = query_greptimedb_logs(table="logs", limit=40, **_CONFIG)
+    assert len(exact["logs"]) == 40 and exact["truncated"] is False
+    assert "truncation_note" not in exact
+
+
+def test_logs_full_page_is_reported_as_incomplete_with_one_lookahead_row(
+    fake_greptimedb: list[httpx.Request],
+) -> None:
+    result = query_greptimedb_logs(table="logs", limit=2, **_CONFIG)
+    # The fixture serves three rows; two are kept and the page is known to be incomplete.
+    assert (
+        result["effective_limit"] == 2 and len(result["logs"]) == 2 and result["truncated"] is True
+    )
+    assert result["total"] == 3
+    statement = parse_qs(fake_greptimedb[-1].content.decode())["sql"][0]
+    assert statement.endswith("LIMIT 3")  # limit + 1
