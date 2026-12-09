@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -1288,6 +1289,38 @@ class _RestListing:
     def request(self, method: str, path: str, *, params: dict[str, Any]) -> dict[str, Any]:
         _RestListing.calls.append({"method": method, "path": path, "params": params})
         return {"workflow_runs": _RestListing.runs[: int(params["per_page"])]}
+
+
+@pytest.mark.parametrize(
+    ("requested", "available", "page_size", "fully_fetched"),
+    [(200, 125, 100, False), (0, 0, 1, True), (-1, 2, 1, False)],
+)
+def test_window_coverage_uses_the_requested_api_page_size(
+    requested: int, available: int, page_size: int, fully_fetched: bool
+) -> None:
+    from integrations.github.tools import actions as actions_module
+
+    tool = _registered_tool(list_github_actions_workflow_runs)
+    params = {"owner": "org", "repo": "repo", "per_page": requested, "window_hours": 24}
+    assert tool.validate_public_input(params) is None
+    recent = datetime.now(UTC).isoformat()
+    runs = [_dated_run(index, recent) for index in range(available)]
+    _RestListing.runs, _RestListing.calls = runs, []
+
+    def respond(_config: object, _tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        return _runs_mcp_response(arguments, runs[: _mcp_server_page_size(arguments)])
+
+    with (
+        patch.object(actions_module, "resolve_github_mcp_config", return_value=object()),
+        patch.object(actions_module, "call_github_mcp_tool", side_effect=respond) as mcp,
+        patch.object(actions_module, "GitHubRestClient", _RestListing),
+    ):
+        result = tool.run(**params, github_connection_origin="webapp", github_token="tok")
+
+    assert mcp.call_args.args[2]["perPage"] == page_size
+    assert [call["params"]["per_page"] for call in _RestListing.calls] == [page_size]
+    assert result["total"] == min(available, page_size)
+    assert result["window_fully_fetched"] is fully_fetched
 
 
 def test_stale_mcp_listing_is_flagged_and_replaced_by_the_newest_rest_page() -> None:

@@ -454,7 +454,7 @@ def _rest_run_listing(
         payload = GitHubRestClient(github_token).request(
             "GET",
             f"repos/{owner}/{repo}/actions/runs",
-            params={**filters, "per_page": max(1, min(per_page, _GITHUB_RUNS_PER_PAGE_MAX))},
+            params={**filters, "per_page": per_page},
         )
     except (GitHubApiError, OSError):
         # OSError covers the socket timeout urlopen raises directly.
@@ -823,11 +823,13 @@ def list_github_actions_workflow_runs(
     if head_sha:
         workflow_runs_filter["head_sha"] = head_sha
 
+    pagination = _mcp_page_arguments(page=1, per_page=per_page)
+    page_limit = pagination["perPage"]
     arguments: dict[str, Any] = {
         "method": "list_workflow_runs",
         "owner": owner,
         "repo": repo,
-        **_mcp_page_arguments(page=1, per_page=per_page),
+        **pagination,
     }
     if workflow_runs_filter:
         arguments["workflow_runs_filter"] = workflow_runs_filter
@@ -844,18 +846,18 @@ def list_github_actions_workflow_runs(
     else:
         payload, workflow_runs = _fetch_workflow_run_page(config, arguments)
         if payload.get("available"):
-            workflow_runs = _newest_first(workflow_runs, limit=per_page)
+            workflow_runs = _newest_first(workflow_runs, limit=page_limit)
             payload["listing_source"] = "mcp"
             payload["listing_verified"] = False
             rest_runs = _rest_run_listing(
                 owner,
                 repo,
                 filters=workflow_runs_filter,
-                per_page=per_page,
+                per_page=page_limit,
                 github_token=github_token,
             )
             if rest_runs is not None:
-                rest_runs = _newest_first(rest_runs, limit=per_page)
+                rest_runs = _newest_first(rest_runs, limit=page_limit)
                 payload["listing_verified"] = True
                 missing, extra = _page_mismatch(workflow_runs, rest_runs)
                 if missing or extra:
@@ -890,7 +892,6 @@ def list_github_actions_workflow_runs(
             payload["pages_fetched"] = history.pages_fetched
         _strip_raw_mcp_page(payload)
         if window_hours > NO_RUN_WINDOW:
-            page_limit = per_page
             if history is not None:
                 page_limit = len(workflow_runs) + 1 if history.fully_fetched else len(workflow_runs)
             windowed = window_runs(
