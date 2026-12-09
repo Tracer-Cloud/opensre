@@ -251,17 +251,32 @@ def _check_kimi_code_auth() -> tuple[bool | None, str]:
     return None, "Could not confirm Kimi credentials from config.toml; the run will verify them."
 
 
+def _is_meta_record(line: str, record_type: str) -> bool:
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return False
+    return (
+        isinstance(record, dict)
+        and record.get("role") == "meta"
+        and record.get("type") == record_type
+    )
+
+
 def _is_stream_json(stdout: str) -> bool:
     """Whether *stdout* is Kimi Code's ``stream-json`` output, not kimi-cli's plain answer.
 
-    Kimi Code starts that output with a JSON record that has a ``role``.
+    A plain answer can itself be JSON with a ``role``, so only the records that
+    Kimi Code frames its output with identify the format: its version first and
+    the session's resume hint last. Kimi Code 0.38.0 omits the version when
+    ``KIMI_CODE_LEGACY_FLAG`` is set, so either one is enough.
     """
-    first_line = next((line for line in stdout.splitlines() if line.strip()), "")
-    try:
-        record = json.loads(first_line)
-    except ValueError:
+    lines = [line for line in stdout.splitlines() if line.strip()]
+    if not lines:
         return False
-    return isinstance(record, dict) and isinstance(record.get("role"), str)
+    return _is_meta_record(lines[0], "system.version") or _is_meta_record(
+        lines[-1], "session.resume_hint"
+    )
 
 
 def _final_assistant_message(stdout: str) -> str:

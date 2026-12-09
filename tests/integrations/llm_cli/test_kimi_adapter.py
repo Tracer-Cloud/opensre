@@ -434,8 +434,14 @@ def test_parse_kimi_code_returns_the_final_assistant_message() -> None:
         adapter.parse(stdout=_STREAM_JSON_RECORDS.splitlines()[0], stderr="", returncode=0)
 
 
+# Kimi Code 0.38.0 with ``KIMI_CODE_LEGACY_FLAG`` set uses its older print path, which
+# writes no opening version record.
+_STREAM_JSON_RECORDS_WITHOUT_VERSION = "".join(_STREAM_JSON_RECORDS.splitlines(keepends=True)[1:])
 # A tool call as OpenSRE asks a CLI model to write it; kimi-cli prints it as the plain answer.
 _PLAIN_TOOL_CALL = '{"tool_calls": [{"id": "c1", "name": "list_files", "input": {"path": "."}}]}'
+# Plain kimi-cli answers that look like one of Kimi Code's records.
+_PLAIN_JSON_WITH_A_ROLE = '{"role": "admin", "name": "Alice"}'
+_PLAIN_JSON_LIKE_AN_ASSISTANT_RECORD = '{"role": "assistant", "content": "x"}'
 
 
 @pytest.mark.parametrize("installed_now", [_KimiCli.KIMI_CODE, _KimiCli.LEGACY])
@@ -443,8 +449,11 @@ _PLAIN_TOOL_CALL = '{"tool_calls": [{"id": "c1", "name": "list_files", "input": 
     ("stdout", "expected"),
     [
         (_STREAM_JSON_RECORDS, _FINAL_ANSWER),
+        (_STREAM_JSON_RECORDS_WITHOUT_VERSION, _FINAL_ANSWER),
         ("  hello world  \n", "hello world"),
         (_PLAIN_TOOL_CALL + "\n", _PLAIN_TOOL_CALL),
+        (_PLAIN_JSON_WITH_A_ROLE + "\n", _PLAIN_JSON_WITH_A_ROLE),
+        (_PLAIN_JSON_LIKE_AN_ASSISTANT_RECORD + "\n", _PLAIN_JSON_LIKE_AN_ASSISTANT_RECORD),
     ],
 )
 @patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/kimi")
