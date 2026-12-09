@@ -49,7 +49,6 @@ _CORE_FIELDS = (
     "integrations",
     "available_capabilities",
     "accumulated_context",
-    "masking",
     "reasoning_effort",
     "tokens",
     "task_registry",

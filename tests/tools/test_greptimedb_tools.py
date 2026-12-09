@@ -1296,24 +1296,15 @@ class _Session:
         self.masking_map: dict[str, str] = {}
 
 
-def test_masking_placeholders_are_stable_within_one_investigation_and_isolated_between(
+def test_masking_placeholders_are_stable_across_tool_results(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Two tool results in one investigation never give different hosts the same placeholder."""
-    from infrastructure.safety.masking.scope import (
-        InvestigationMasking,
-        clear_process_default_for_tests,
-        masking_scope,
-        masking_state_for,
-    )
+    from integrations.greptimedb.output_masking import reset_masking_for_tests
 
     monkeypatch.setenv("OPENSRE_MASK_ENABLED", "true")
     monkeypatch.setenv("OPENSRE_MASK_KINDS", "hostname,ip_address")
-    clear_process_default_for_tests()
-    session_a, session_b = (
-        type("S", (), {"masking": InvestigationMasking()})(),
-        type("S", (), {"masking": InvestigationMasking()})(),
-    )
+    reset_masking_for_tests()
 
     def _logs_with(host: str) -> str:
         rows = [
@@ -1356,39 +1347,45 @@ def test_masking_placeholders_are_stable_within_one_investigation_and_isolated_b
         )
         return str(query_greptimedb_logs(table="logs", **_CONFIG)["logs"][0]["host"])
 
-    # Investigation A: the first call sees host-a, a second call sees host-b → distinct placeholders.
-    with masking_scope({"masking_state": masking_state_for(session_a)}):
-        first = _logs_with("host-a.prod.internal")
-    with masking_scope({"masking_state": masking_state_for(session_a)}):
-        second = _logs_with("host-b.prod.internal")
-    with masking_scope({"masking_state": masking_state_for(session_a)}):
-        again = _logs_with("host-a.prod.internal")
+    # The first call sees host-a, a second call sees host-b → distinct placeholders; host-a again → same.
+    first = _logs_with("host-a.prod.internal")
+    second = _logs_with("host-b.prod.internal")
+    again = _logs_with("host-a.prod.internal")
     assert first != second and first == again
     assert first.startswith("<HOSTNAME_") and second.startswith("<HOSTNAME_")
-    assert "host-a.prod.internal" in session_a.masking.placeholder_map.values()
-
-    # Investigation B is a different session: its numbering starts fresh, independent of A.
-    with masking_scope({"masking_state": masking_state_for(session_b)}):
-        other = _logs_with("host-c.prod.internal")
-    assert other.startswith("<HOSTNAME_")
-    assert "host-c.prod.internal" in session_b.masking.placeholder_map.values()
-    assert "host-a.prod.internal" not in session_b.masking.placeholder_map.values()
+    assert "host-a.prod.internal" not in first + second
 
 
-def test_masking_without_a_session_scope_is_consistent_across_calls(
+def test_masking_without_an_enabled_policy_is_the_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from integrations.greptimedb.output_masking import (
+        current_masking_rules,
+        reset_masking_for_tests,
+    )
+
+    monkeypatch.setenv("OPENSRE_MASK_ENABLED", "false")
+    # A malformed extra regex must not break tools when masking is off (the policy is never parsed).
+    monkeypatch.setenv("OPENSRE_MASK_EXTRA_REGEX", '{"bad": "("}')
+    reset_masking_for_tests()
+    rules = current_masking_rules()
+    assert rules.mask("host-a.prod.internal") == "host-a.prod.internal"
+    assert rules.mask_value({"k": ["x@y.co"]}) == {"k": ["x@y.co"]}
+
+
+def test_misconfigured_masking_fails_closed_inside_the_tool_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from infrastructure.safety.masking.scope import (
-        clear_process_default_for_tests,
-        current_masking_rules,
+    from integrations.greptimedb.output_masking import (
+        MaskingMisconfiguredError,
+        reset_masking_for_tests,
     )
 
     monkeypatch.setenv("OPENSRE_MASK_ENABLED", "true")
-    monkeypatch.setenv("OPENSRE_MASK_KINDS", "email")
-    clear_process_default_for_tests()
-    rules = current_masking_rules()
-    a, b, a2 = rules.mask("x@a.co"), rules.mask("y@b.co"), rules.mask("x@a.co")
-    assert a != b and a == a2
+    monkeypatch.setenv("OPENSRE_MASK_EXTRA_REGEX", '{"bad": "("}')
+    reset_masking_for_tests()
+    with pytest.raises(MaskingMisconfiguredError, match="misconfigured"):
+        query_greptimedb_logs(
+            table="logs", **_CONFIG
+        )  # the tool body masks its result; the executor turns this into a tool error
 
 
 @pytest.mark.parametrize(

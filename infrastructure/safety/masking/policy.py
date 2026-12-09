@@ -85,10 +85,6 @@ class MaskingPolicy(StrictConfigModel):
         """Build a policy from the current environment (or an injected dict)."""
         source = env if env is not None else os.environ
         enabled = _parse_bool(source.get(cls._ENV_ENABLED, ""))
-        if not enabled:
-            # Masking is the identity when disabled, so a malformed kinds list or
-            # regex must not be able to break callers that merely construct a policy.
-            return cls(enabled=False)
         kinds_raw = source.get(cls._ENV_KINDS, "") or ""
         extra_raw = source.get(cls._ENV_EXTRA_REGEX, "") or ""
 

@@ -33,7 +33,6 @@ from core.agent_harness.session_goal.goal import SessionGoal
 from core.agent_harness.task_plan.plan import TaskPlan
 from core.state import MutableAgentState, ShownTools, TurnEvidence
 from infrastructure.harness_providers import integration_sources_stamp
-from infrastructure.safety.masking.scope import InvestigationMasking
 from infrastructure.scheduling.task_registry import TaskRegistry
 
 #: How many recent history rows keep their full response body. Sized above
@@ -89,15 +88,6 @@ class SessionCore:
     ``IntegrationState``."""
     available_capabilities: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """Optional planning-time capability constraints (slash/cli/synthetic)."""
-
-    masking: InvestigationMasking = field(default_factory=InvestigationMasking)
-    """Output-masking placeholders learned in this session, one allocator per investigation.
-
-    The same host or service keeps the same ``<HOSTNAME_n>`` across every tool
-    result in the session, concurrent calls included; ``/new`` and ``/resume``
-    start a new label namespace so replayed evidence can never be contradicted.
-    Bound into each tool batch by :mod:`infrastructure.safety.masking.scope`.
-    """
 
     accumulated_context: dict[str, Any] = field(default_factory=dict)
     """Reusable infra context — service names, clusters, regions — learned from
@@ -412,9 +402,6 @@ class SessionCore:
         self.integrations.reset()
         self.available_capabilities.clear()
         self.accumulated_context.clear()
-        # A fresh or restored session is a new investigation: output-masking
-        # allocations move to a new namespace (see infrastructure.safety.masking.scope).
-        self.masking.new_namespace()
         self.tokens.reset()
         self.agent.clear()
         self.refresh_runtime_metadata()
