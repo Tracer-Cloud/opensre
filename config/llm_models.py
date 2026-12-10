@@ -48,6 +48,7 @@ DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1"
 STRAITLY_BASE_URL = "https://api.straitly.ai/v1"
+ATLARA_BASE_URL = "https://api.atlara.ai/v1"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -92,6 +93,14 @@ PROVIDER_MODEL_DEFAULTS: dict[str, ProviderModelDefaults] = {
         classification="deepseek/deepseek-v4-1-flash-1017",
         toolcall="deepseek/deepseek-v4-1-flash-1017",
         base_url=STRAITLY_BASE_URL,
+    ),
+    "atlara": ProviderModelDefaults(
+        provider="atlara",
+        settings_key="atlara",
+        reasoning="sonnet-5.5",
+        classification="DeepSeek-V4.1-Flash",
+        toolcall="DeepSeek-V4.1-Flash",
+        base_url=ATLARA_BASE_URL,
     ),
     "deepseek": ProviderModelDefaults(
         provider="deepseek",
@@ -216,6 +225,10 @@ STRAITLY_REASONING_MODEL = _defaults("straitly").reasoning
 STRAITLY_CLASSIFICATION_MODEL = _defaults("straitly").classification
 STRAITLY_TOOLCALL_MODEL = _defaults("straitly").toolcall
 
+ATLARA_REASONING_MODEL = _defaults("atlara").reasoning
+ATLARA_CLASSIFICATION_MODEL = _defaults("atlara").classification
+ATLARA_TOOLCALL_MODEL = _defaults("atlara").toolcall
+
 DEEPSEEK_REASONING_MODEL = _defaults("deepseek").reasoning
 DEEPSEEK_CLASSIFICATION_MODEL = _defaults("deepseek").classification
 DEEPSEEK_TOOLCALL_MODEL = _defaults("deepseek").toolcall
@@ -263,6 +276,7 @@ OPENAI_LLM_CONFIG = model_config_for("openai")
 OPENROUTER_LLM_CONFIG = model_config_for("openrouter")
 TRUSTEDROUTER_LLM_CONFIG = model_config_for("trustedrouter")
 STRAITLY_LLM_CONFIG = model_config_for("straitly")
+ATLARA_LLM_CONFIG = model_config_for("atlara")
 DEEPSEEK_LLM_CONFIG = model_config_for("deepseek")
 GROQ_LLM_CONFIG = model_config_for("groq")
 AZURE_OPENAI_LLM_CONFIG = model_config_for("azure-openai")
@@ -344,6 +358,11 @@ __all__ = [
     "STRAITLY_LLM_CONFIG",
     "STRAITLY_REASONING_MODEL",
     "STRAITLY_TOOLCALL_MODEL",
+    "ATLARA_BASE_URL",
+    "ATLARA_CLASSIFICATION_MODEL",
+    "ATLARA_LLM_CONFIG",
+    "ATLARA_REASONING_MODEL",
+    "ATLARA_TOOLCALL_MODEL",
     "TRUSTEDROUTER_BASE_URL",
     "TRUSTEDROUTER_CLASSIFICATION_MODEL",
     "TRUSTEDROUTER_LLM_CONFIG",

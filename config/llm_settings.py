@@ -78,6 +78,9 @@ from config.llm_models import (
     STRAITLY_CLASSIFICATION_MODEL,
     STRAITLY_REASONING_MODEL,
     STRAITLY_TOOLCALL_MODEL,
+    ATLARA_CLASSIFICATION_MODEL,
+    ATLARA_REASONING_MODEL,
+    ATLARA_TOOLCALL_MODEL,
     TRUSTEDROUTER_CLASSIFICATION_MODEL,
     TRUSTEDROUTER_REASONING_MODEL,
     TRUSTEDROUTER_TOOLCALL_MODEL,
@@ -117,6 +120,7 @@ LLMProvider = Literal[
     "openrouter",
     "trustedrouter",
     "straitly",
+    "atlara",
     "deepseek",
     "gemini",
     "nvidia",
@@ -240,6 +244,7 @@ class LLMSettings(StrictConfigModel):
     openrouter_api_key: str = ""
     trustedrouter_api_key: str = ""
     straitly_api_key: str = ""
+    atlara_api_key: str = ""
     deepseek_api_key: str = ""
     gemini_api_key: str = ""
     nvidia_api_key: str = ""
@@ -265,6 +270,9 @@ class LLMSettings(StrictConfigModel):
     straitly_reasoning_model: str = STRAITLY_REASONING_MODEL
     straitly_classification_model: str = STRAITLY_CLASSIFICATION_MODEL
     straitly_toolcall_model: str = STRAITLY_TOOLCALL_MODEL
+    atlara_reasoning_model: str = ATLARA_REASONING_MODEL
+    atlara_classification_model: str = ATLARA_CLASSIFICATION_MODEL
+    atlara_toolcall_model: str = ATLARA_TOOLCALL_MODEL
     deepseek_reasoning_model: str = DEEPSEEK_REASONING_MODEL
     deepseek_classification_model: str = DEEPSEEK_CLASSIFICATION_MODEL
     deepseek_toolcall_model: str = DEEPSEEK_TOOLCALL_MODEL

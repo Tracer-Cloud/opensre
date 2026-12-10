@@ -22,6 +22,7 @@ from config.constants.llm import (
     OPENAI_API_KEY_ENV,
     OPENROUTER_API_KEY_ENV,
     STRAITLY_API_KEY_ENV,
+    ATLARA_API_KEY_ENV,
     TRUSTEDROUTER_API_KEY_ENV,
 )
 from config.llm_auth.subscriptions import SUBSCRIPTION_PROVIDERS
@@ -135,6 +136,17 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
         legacy_model_env="STRAITLY_MODEL",
         toolcall_model_env="STRAITLY_TOOLCALL_MODEL",
         classification_model_env="STRAITLY_CLASSIFICATION_MODEL",
+        allow_custom_models=True,
+    ),
+    ProviderSpec(
+        value="atlara",
+        label="Atlara",
+        credential_kind=CredentialKind.API_KEY,
+        api_key_env=ATLARA_API_KEY_ENV,
+        model_env="ATLARA_REASONING_MODEL",
+        legacy_model_env="ATLARA_MODEL",
+        toolcall_model_env="ATLARA_TOOLCALL_MODEL",
+        classification_model_env="ATLARA_CLASSIFICATION_MODEL",
         allow_custom_models=True,
     ),
     ProviderSpec(

@@ -15,6 +15,7 @@ from config.constants.llm import (
     CUSTOM_OPENAI_API_KEY_ENV,
     CUSTOM_OPENAI_BASE_URL_ENV,
     STRAITLY_API_KEY_ENV,
+    ATLARA_API_KEY_ENV,
     TRUSTEDROUTER_API_KEY_ENV,
 )
 from config.llm_auth.provider_catalog import CredentialKind, require_provider_spec
@@ -34,6 +35,10 @@ from config.llm_models import (
     OPENROUTER_REASONING_MODEL,
     STRAITLY_REASONING_MODEL,
     STRAITLY_TOOLCALL_MODEL,
+    ATLARA_REASONING_MODEL,
+    ATLARA_TOOLCALL_MODEL,
+    ATLARA_REASONING_MODEL,
+    ATLARA_CLASSIFICATION_MODEL,
     TRUSTEDROUTER_REASONING_MODEL,
     VERTEX_AI_REASONING_MODEL,
 )
@@ -251,6 +256,22 @@ STRAITLY_MODELS = (
     ModelOption(value="grok-4.7", label="Grok 4.7 (via Straitly)"),
     ModelOption(value="moonshotai/kimi-k3", label="Kimi K3 (via Straitly)"),
     ModelOption(value="qwen/qwen3.8-max", label="Qwen3.8 Max (via Straitly)"),
+)
+
+DEEPSEEK_MODELS = (
+    ModelOption(value=STRAITLY_REASONING_MODEL, label="Claude Sonnet 5.5 (via Straitly)"),
+    ModelOption(value=STRAITLY_TOOLCALL_MODEL, label="DeepSeek V4.1 Flash 1017 (via Straitly)"),
+    ModelOption(value="claude-haiku-5-5", label="Claude Haiku 5.5 (via Straitly)"),
+    ModelOption(value="gpt-6.1-sol", label="GPT-6.1 Sol (via Straitly)"),
+    ModelOption(value="gemini-4-neon", label="Gemini 4 Neon (via Straitly)"),
+    ModelOption(value="grok-4.7", label="Grok 4.7 (via Straitly)"),
+    ModelOption(value="moonshotai/kimi-k3", label="Kimi K3 (via Straitly)"),
+    ModelOption(value="qwen/qwen3.8-max", label="Qwen3.8 Max (via Straitly)"),
+)
+
+ATLARA_MODELS = (
+    ModelOption(value="sonnet-5.5", label="Sonnet 5.5 (via Atlara)"),
+    ModelOption(value="DeepSeek-V4.1-Flash", label="DeepSeek V4.1 Flash (via Atlara)"),
 )
 
 DEEPSEEK_MODELS = (
@@ -694,6 +715,19 @@ SUPPORTED_PROVIDERS = (
         legacy_model_env="STRAITLY_MODEL",
         toolcall_model_env="STRAITLY_TOOLCALL_MODEL",
         classification_model_env="STRAITLY_CLASSIFICATION_MODEL",
+        allow_custom_models=True,
+    ),
+    ProviderOption(
+        value="atlara",
+        label="Atlara",
+        group="Hosted providers",
+        api_key_env=ATLARA_API_KEY_ENV,
+        model_env="ATLARA_REASONING_MODEL",
+        default_model=ATLARA_REASONING_MODEL,
+        models=ATLARA_MODELS,
+        legacy_model_env="ATLARA_MODEL",
+        toolcall_model_env="ATLARA_TOOLCALL_MODEL",
+        classification_model_env="ATLARA_CLASSIFICATION_MODEL",
         allow_custom_models=True,
     ),
     ProviderOption(
