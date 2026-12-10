@@ -101,7 +101,7 @@ destroy-gateway-on-new-server:
 
 # Run fast tests
 test:
-	$(PYTHON) -m pytest -v surfaces/cli tests/utils
+	$(PYTHON) -m pytest -v tests/cli tests/utils
 
 # Run full test suite (CI/CD)
 test-full:
