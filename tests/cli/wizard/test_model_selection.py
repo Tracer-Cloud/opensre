@@ -106,6 +106,34 @@ def test_choose_model_works_for_cli_provider(monkeypatch: pytest.MonkeyPatch) ->
     assert model == "gpt-5.4"
 
 
+def test_kimi_picker_offers_the_cli_default_and_a_custom_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Kimi's ``-m`` takes an alias from the user's own ``config.toml``, so a fixed
+    # name makes onboarding write a model the CLI refuses unless that user defined it.
+    provider = PROVIDER_BY_VALUE["kimi"]
+    offered: list[str] = []
+
+    def _mock_select(_prompt: str, choices: list[Any], **_kwargs: Any) -> Any:
+        offered.extend(choice.value for choice in choices)
+        m = MagicMock()
+        m.ask.return_value = components.CUSTOM_MODEL_SENTINEL
+        return m
+
+    def _mock_text(*_args: Any, **_kwargs: Any) -> Any:
+        m = MagicMock()
+        m.ask.return_value = "kimi-code/kimi-for-coding"
+        return m
+
+    monkeypatch.setattr(components, "select_prompt", _mock_select)
+    monkeypatch.setattr(flow.questionary, "text", _mock_text)
+
+    model = components.choose_model(provider, default="")
+
+    assert offered == ["", components.CUSTOM_MODEL_SENTINEL]
+    assert model == "kimi-code/kimi-for-coding"
+
+
 class TestGpt56CatalogPresence:
     """The onboarding picker must offer Sol / Terra / Luna (#3931)."""
 

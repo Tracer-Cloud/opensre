@@ -563,14 +563,15 @@ PI_MODELS = (
 )
 
 
+# Empty value means "no -m" so Kimi uses its configured default model.
+# We do not hardcode model identifiers here: ``-m`` takes an alias from the user's
+# own Kimi ``config.toml``, so a fixed name is one the CLI refuses unless that user
+# defined it. Users set KIMI_MODEL to an alias their config has.
 KIMI_MODELS = (
     ModelOption(
         value="",
         label="CLI default (no -m; use Kimi configured model)",
     ),
-    ModelOption(value="kimi-k2-thinking-turbo", label="kimi-k2-thinking-turbo"),
-    ModelOption(value="kimi-k2.5", label="kimi-k2.5"),
-    ModelOption(value="kimi-k2.6", label="kimi-k2.6"),
 )
 
 

@@ -205,8 +205,17 @@ def _run_cli_llm_onboarding(provider: ProviderOption) -> Literal["ok", "abort", 
                 if probe.logged_in is False
                 else f"Could not verify {provider_label} login. What next?"
             )
-            action = choose(
-                status_prompt,
+            login = getattr(adapter, "login", None)
+            choices: list[Choice] = []
+            if probe.logged_in is False and callable(login):
+                choices.append(
+                    Choice(
+                        value="login",
+                        label=f"Sign in with {provider_label}",
+                        hint="Starts the vendor CLI's OAuth device flow",
+                    )
+                )
+            choices.extend(
                 [
                     Choice(
                         value="retry",
@@ -218,9 +227,15 @@ def _run_cli_llm_onboarding(provider: ProviderOption) -> Literal["ok", "abort", 
                         label="Pick a different LLM provider",
                         hint=None,
                     ),
-                ],
-                default="retry",
+                ]
             )
+            action = choose(status_prompt, choices, default=choices[0].value)
+            if action == "login" and callable(login):
+                try:
+                    login()
+                except (OSError, RuntimeError) as exc:
+                    console.print(f"[{WARNING}]  {GLYPH_WARNING}  {exc}[/]")
+                continue
             if action == "repick":
                 return "repick"
             continue

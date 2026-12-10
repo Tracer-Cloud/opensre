@@ -364,6 +364,15 @@ if TYPE_CHECKING:
         CODING_AGENT_SANDBOX_HOST as CODING_AGENT_SANDBOX_HOST,
     )
     from config.constants.coding_agent import (
+        KIMI_CODE_HOME_ENV as KIMI_CODE_HOME_ENV,
+    )
+    from config.constants.coding_agent import (
+        KIMI_MODEL_API_KEY_ENV as KIMI_MODEL_API_KEY_ENV,
+    )
+    from config.constants.coding_agent import (
+        KIMI_MODEL_NAME_ENV as KIMI_MODEL_NAME_ENV,
+    )
+    from config.constants.coding_agent import (
         PI_AGENT_DIR_ENV as PI_AGENT_DIR_ENV,
     )
     from config.constants.coding_agent import (
