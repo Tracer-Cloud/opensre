@@ -149,6 +149,13 @@ class TestGpt56CatalogPresence:
         values = {option.value for option in PROVIDER_BY_VALUE["openrouter"].models}
         assert "openai/gpt-5.6-sol" in values
 
+    def test_straitly_picker_uses_tier_defaults(self) -> None:
+        option = PROVIDER_BY_VALUE["straitly"]
+        values = {model.value for model in option.models}
+        assert option.default_model == "claude-sonnet-5-5"
+        assert "claude-sonnet-5-5" in values
+        assert "deepseek/deepseek-v4-1-flash-1017" in values
+
     def test_trustedrouter_picker_uses_namespaced_ids(self) -> None:
         # TrustedRouter rejects a bare model id ("gpt-5.4-mini"), so every
         # quick-pick — routing policy or pinned vendor model — must be
