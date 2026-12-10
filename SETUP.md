@@ -59,13 +59,13 @@ uv sync --frozen --extra dev
 uv run python -m infrastructure.analytics.install
 ```
 
-4. Verify:
+4. Validate your changes:
 
 ```bash
-make lint && make format-check && make typecheck && make test-cov
+make pre-push
 ```
 
-`format-check` is what CI enforces for formatting; include it before opening a PR.
+Follow [CI.md](CI.md) for required local checks and focused tests for changed behavior.
 
 ---
 
@@ -112,19 +112,13 @@ Restart the terminal, then `make --version`.
 
 ### Option C: No Make
 
-Run equivalents from the repo root (same shell where `uv` is on `PATH`). Prefer **`make test-cov`** when possible — the full pytest line is in the [`Makefile`](Makefile) under the `test-cov` target (`pytest -n auto`, coverage, and ignores).
+Run equivalents from the repo root (same shell where `uv` is on `PATH`). Follow [CI.md](CI.md) for required local checks and focused tests for changed behavior.
 
 ```bash
 uv sync --frozen --extra dev
 uv run python -m infrastructure.analytics.install
 
-uv run ruff check config core gateway integrations infrastructure surfaces tools tests/
-uv run ruff format --check config core gateway integrations infrastructure surfaces tools tests/
-uv run mypy config core gateway integrations infrastructure surfaces tools
-
-uv run pytest -n auto -v \
-  --cov=config --cov=core --cov=gateway --cov=integrations \
-  --cov=infrastructure --cov=surfaces --cov=tools --cov-report=term-missing
+uv run --no-sync python .github/ci/run_checks.py --quick
 ```
 
 ---
@@ -185,9 +179,9 @@ Boot logs non-fatal warnings when a `PATH` tool is missing or a sandbox probe fa
 ## Verify your setup
 
 ```bash
-make lint && make format-check && make typecheck && make test-cov
+make pre-push
 ```
 
-If those pass, you are ready to develop. Contribution flow: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Deeper contributor topics (benchmark, deployment, telemetry detail): **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
+Follow **[CI.md](CI.md)** for required local checks and focused tests for changed behavior. Full local validation is optional. Contribution flow: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Deeper contributor topics (benchmark, deployment, telemetry detail): **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
 
 ---

@@ -4,7 +4,8 @@
 
 | Goal | Command | When to use it |
 |---|---|---|
-| Run the default unit suite with coverage | `make test-cov` | First thing to run locally; no live infrastructure required. |
+| Run focused regression tests | `uv run python -m pytest <test-path>` | While developing changed behavior; see [CI.md](../CI.md) for required local checks. |
+| Run the default unit suite with coverage | `make test-cov` | Optional broad local coverage report. |
 | Verify all integration configs and clients | `make verify-integrations` | After adding or changing an integration. |
 | Run the default pytest collection (`tests/e2e` excluded by pytest configuration) | `make test-full` | Broad local or CI regression run. |
 
