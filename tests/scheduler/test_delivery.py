@@ -57,6 +57,10 @@ class TestDeliveryReadiness:
             lambda _params: {},
         )
         monkeypatch.setattr(
+            "infrastructure.scheduling.scheduler.delivery.resolve_service_credentials",
+            lambda *_a, **_kw: {},
+        )
+        monkeypatch.setattr(
             "infrastructure.scheduling.scheduler.delivery.resolve_slack_credentials",
             lambda _params: {"webhook_url": "https://hooks.slack.com/services/x"},
         )
@@ -102,6 +106,10 @@ class TestDeliveryReadiness:
             "infrastructure.scheduling.scheduler.delivery.resolve_rocketchat_credentials",
             lambda _params: {"webhook_url": "https://chat.example.com/hooks/a/b"},
         )
+        monkeypatch.setattr(
+            "infrastructure.scheduling.scheduler.delivery.resolve_service_credentials",
+            lambda *_a, **_kw: {},
+        )
         assert rocketchat_delivery_ready() is False
         assert delivery_provider_ready(Provider.ROCKETCHAT) is False
         assert any_delivery_ready() is False
@@ -119,11 +127,16 @@ class TestDeliveryReadiness:
             "infrastructure.scheduling.scheduler.delivery.resolve_rocketchat_credentials",
             lambda _params: {},
         )
+        monkeypatch.setattr(
+            "infrastructure.scheduling.scheduler.delivery.resolve_service_credentials",
+            lambda *_a, **_kw: {},
+        )
         assert any_delivery_ready() is False
-        assert "Telegram, Slack, or Rocket.Chat" in delivery_setup_hint()
+        assert "Telegram, Feishu / Lark, Slack, or Rocket.Chat" in delivery_setup_hint()
 
     def test_provider_specific_hint(self) -> None:
         assert "Telegram" in delivery_setup_hint(Provider.TELEGRAM)
+        assert "Feishu" in delivery_setup_hint(Provider.FEISHU)
         assert "Slack" in delivery_setup_hint(Provider.SLACK)
         assert "Rocket.Chat" in delivery_setup_hint(Provider.ROCKETCHAT)
 
@@ -155,6 +168,10 @@ class TestTaskCanDeliver:
         monkeypatch.setattr(
             "infrastructure.scheduling.scheduler.delivery.resolve_rocketchat_credentials",
             lambda _p: {},
+        )
+        monkeypatch.setattr(
+            "infrastructure.scheduling.scheduler.delivery.resolve_service_credentials",
+            lambda *_a, **_kw: {},
         )
 
     def test_slack_task_without_a_destination_cannot_deliver(self, monkeypatch) -> None:

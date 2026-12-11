@@ -1156,6 +1156,66 @@ class TestExecutor:
         # Webhook-only setups cannot honor the task's explicit chat_id.
         assert result is False
 
+    def test_feishu_delivery_posts_to_chat(self) -> None:
+        _install_real_bundle()
+        task = ScheduledTask(
+            id="test_feishu_01",
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 9 * * *",
+            provider=Provider.FEISHU,
+            chat_id="oc_ops",
+        )
+
+        with (
+            patch(
+                "infrastructure.scheduling.scheduler.executor.build_message",
+                return_value="<b>Scheduled</b> report",
+            ),
+            patch(
+                "integrations.feishu.scheduled_delivery.resolve_feishu_credentials",
+                return_value={
+                    "domain": "open.larksuite.com",
+                    "app_id": "cli_123",
+                    "app_secret": "sec_123",
+                },
+            ),
+            patch("integrations.feishu.scheduled_delivery.post_feishu_message") as mock_post,
+        ):
+            mock_post.return_value = (True, "", "om_feishu_1")
+            result = scheduler_executor.execute_task(task, "2026-01-01T09:00", real_runners())
+
+        assert result is True
+        args = mock_post.call_args.args
+        assert args[0] == "open.larksuite.com"
+        assert args[1] == "oc_ops"
+        assert args[2] == "Scheduled report"
+        assert args[3] == "cli_123"
+        assert args[4] == "sec_123"
+
+    def test_feishu_delivery_fails_without_app_credentials(self) -> None:
+        _install_real_bundle()
+        task = ScheduledTask(
+            id="test_feishu_02",
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 9 * * *",
+            provider=Provider.FEISHU,
+            chat_id="oc_ops",
+        )
+
+        with (
+            patch(
+                "infrastructure.scheduling.scheduler.executor.build_message",
+                return_value="Scheduled report",
+            ),
+            patch(
+                "integrations.feishu.scheduled_delivery.resolve_feishu_credentials",
+                return_value={"webhook_url": "https://open.feishu.cn/open-apis/bot/v2/hook/abc"},
+            ),
+        ):
+            result = scheduler_executor.execute_task(task, "2026-01-01T09:00", real_runners())
+
+        assert result is False
+
     def test_claim_dedup_prevents_double_execution(self) -> None:
         adapters = _install_fake_bundle()
         adapters[Provider.TELEGRAM].result = (True, "", "msg_1")

@@ -65,6 +65,7 @@ class EffectiveIntegrations(StrictConfigModel):
     discord: EffectiveIntegrationEntry | None = None
     telegram: EffectiveIntegrationEntry | None = None
     rocketchat: EffectiveIntegrationEntry | None = None
+    feishu: EffectiveIntegrationEntry | None = None
     buzz: EffectiveIntegrationEntry | None = None
     smtp: EffectiveIntegrationEntry | None = None
     whatsapp: EffectiveIntegrationEntry | None = None

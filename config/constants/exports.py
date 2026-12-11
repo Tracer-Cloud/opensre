@@ -214,6 +214,16 @@ EXPORTS: dict[str, str] = {
     # environment
     "CONTAINER_SUPERVISOR_PID_ENV": "environment",
     "DEPLOYMENT_ENV_ENV": "environment",
+    # feishu
+    "ALLOWED_FEISHU_DOMAINS": "feishu",
+    "DEFAULT_FEISHU_DOMAIN": "feishu",
+    "FEISHU_APP_ID_ENV": "feishu",
+    "FEISHU_APP_SECRET_ENV": "feishu",
+    "FEISHU_DEFAULT_CHAT_ID_ENV": "feishu",
+    "FEISHU_DOMAIN_ENV": "feishu",
+    "FEISHU_WEBHOOK_SECRET_ENV": "feishu",
+    "FEISHU_WEBHOOK_URL_ENV": "feishu",
+    "LARK_DOMAIN": "feishu",
     # filestorage
     "BLOB_READ_WRITE_TOKEN_ENV": "filestorage",
     "DEFAULT_MAX_PARALLEL_UPLOADS": "filestorage",
