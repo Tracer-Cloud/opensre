@@ -26,6 +26,7 @@ from rich.console import Console, Group
 from rich.panel import Panel
 from rich.table import Table
 
+from config.constants.github import GITHUB_CONNECTION_ORIGIN_TAG
 from config.strict_config import StrictConfigModel
 from infrastructure.terminal.theme import BRAND, DIM, ERROR, HIGHLIGHT
 from integrations._validation_helpers import report_classify_failure, report_validation_failure
@@ -42,7 +43,7 @@ DEFAULT_GITHUB_MCP_MODE: McpTransportMode = McpTransportMode.STREAMABLE_HTTP
 DEFAULT_GITHUB_MCP_TOOLSETS = ("repos", "issues", "pull_requests", "actions", "search")
 
 # Non-transport metadata persisted alongside MCP credentials in the integration store.
-_CREDENTIAL_METADATA_KEYS: frozenset[str] = frozenset({"username"})
+_CREDENTIAL_METADATA_KEYS: frozenset[str] = frozenset({"username", GITHUB_CONNECTION_ORIGIN_TAG})
 
 REQUIRED_SOURCE_TOOLS = (
     "get_file_contents",
