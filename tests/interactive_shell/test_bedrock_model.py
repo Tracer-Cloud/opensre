@@ -223,7 +223,9 @@ class TestBedrockProviderConfig:
         from surfaces.shared.llm_setup.catalog import PROVIDER_BY_VALUE
 
         provider = PROVIDER_BY_VALUE["bedrock"]
-        assert len(provider.models) >= 10
+        values = {model.value for model in provider.models}
+        assert provider.default_model in values
+        assert len(values) >= 5
 
     def test_bedrock_curated_models_use_inference_profiles(self) -> None:
         """All Claude models in the curated list must use us.* inference profile IDs."""

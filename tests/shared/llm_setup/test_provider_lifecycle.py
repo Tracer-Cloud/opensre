@@ -16,13 +16,26 @@ from core.llm.transports.litellm.routing import build_litellm_agent_client, buil
 from surfaces.shared.llm_setup.catalog import PROVIDER_BY_VALUE
 
 
-@pytest.mark.parametrize("provider", ["gemini", "groq", "vertex-ai"])
+@pytest.mark.parametrize("provider", ["bedrock", "gemini", "groq", "vertex-ai"])
 def test_current_role_defaults_are_selectable(provider: str) -> None:
     settings = LLMSettings.model_validate({"provider": provider})
     choices = {row.value for row in PROVIDER_BY_VALUE[provider].models}
     prefix = provider.replace("-", "_")
     for role in ("reasoning", "classification", "toolcall"):
         assert getattr(settings, f"{prefix}_{role}_model") in choices
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        # Retired in US regions on 2026-10-14 (Bedrock model lifecycle page).
+        "us.anthropic.claude-sonnet-4-20250514-v1:0",
+        # Retires in US regions on 2027-01-08.
+        "us.anthropic.claude-opus-4-1-20250805-v1:0",
+    ],
+)
+def test_bedrock_does_not_offer_retired_us_models(model: str) -> None:
+    assert model not in {row.value for row in PROVIDER_BY_VALUE["bedrock"].models}
 
 
 def test_explicit_legacy_models_and_vertex_location_are_preserved() -> None:
