@@ -5,12 +5,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from config.principal import Actor, Principal, StorageScope
 from config.scope_context import bound_storage_scope
 from infrastructure.scheduling.scheduler.loop_constants import (
+    LOOP_CHANNELS_PARAM,
+    LOOP_EMAIL_ACCOUNT_PARAM,
+    LOOP_EMAIL_TO_PARAM,
     LOOP_GROUP_ID_PARAM,
     LOOP_PROMPT_PARAM,
     LOOP_REPORT_PARAM,
+    LOOP_SLACK_CHAT_ID_PARAM,
     LOOP_TEMPLATE_PARAM,
 )
 from infrastructure.scheduling.scheduler.loop_edit import edit_loop
@@ -205,3 +211,121 @@ def test_edit_normalizes_selected_legacy_kind_only_after_submission(tmp_path: Pa
     [saved] = json.loads(store.read_text(encoding="utf-8"))
     assert saved["kind"] == TaskKind.MANUAL_LOOP.value and saved["name"] == "Renamed"
     assert saved["params"] == legacy["params"]
+
+
+def test_edit_updates_email_destination_without_channels(tmp_path: Path) -> None:
+    store = tmp_path / "scheduler_tasks.json"
+    task = add_task(
+        ScheduledTask(
+            id="email-loop",
+            name="Digest",
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 8 * * *",
+            provider=Provider.EMAIL,
+            params={
+                LOOP_PROMPT_PARAM: "Daily summary",
+                LOOP_CHANNELS_PARAM: "email",
+                LOOP_EMAIL_TO_PARAM: "ana@example.com",
+                LOOP_EMAIL_ACCOUNT_PARAM: "smtp:r1",
+            },
+        ),
+        store,
+    )
+    result, error = edit_loop(
+        (task.id,),
+        {"email_to": "oncall@example.com, ops@example.com"},
+        loop_id=task.id,
+        store_path=store,
+    )
+    assert result is not None and not error
+    saved = get_task(task.id, store)
+    assert saved is not None
+    assert saved.params[LOOP_CHANNELS_PARAM] == "email"
+    assert saved.params[LOOP_EMAIL_TO_PARAM] == "oncall@example.com,ops@example.com"
+    assert saved.params[LOOP_EMAIL_ACCOUNT_PARAM] == "smtp:r1"
+
+
+def test_edit_rejects_invalid_email_destination_without_channels(tmp_path: Path) -> None:
+    store = tmp_path / "scheduler_tasks.json"
+    task = add_task(
+        ScheduledTask(
+            id="email-loop",
+            name="Digest",
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 8 * * *",
+            provider=Provider.EMAIL,
+            params={
+                LOOP_PROMPT_PARAM: "Daily summary",
+                LOOP_CHANNELS_PARAM: "email",
+                LOOP_EMAIL_TO_PARAM: "ana@example.com",
+                LOOP_EMAIL_ACCOUNT_PARAM: "smtp:r1",
+            },
+        ),
+        store,
+    )
+    before = store.read_bytes()
+    result, error = edit_loop(
+        (task.id,),
+        {"email_to": "not-an-address"},
+        loop_id=task.id,
+        store_path=store,
+    )
+    assert result is None and "not an email address" in error
+    assert store.read_bytes() == before
+
+
+def test_edit_rejects_destination_field_for_inactive_channel(tmp_path: Path) -> None:
+    store = tmp_path / "scheduler_tasks.json"
+    task = add_task(
+        ScheduledTask(
+            id="shell-loop",
+            name="Shell only",
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 8 * * *",
+            provider=Provider.INTERACTIVE_SHELL,
+            params={LOOP_PROMPT_PARAM: "Check status"},
+        ),
+        store,
+    )
+    before = store.read_bytes()
+    result, error = edit_loop(
+        (task.id,),
+        {"email_to": "oncall@example.com"},
+        loop_id=task.id,
+        store_path=store,
+    )
+    assert result is None and "email" in error
+    assert store.read_bytes() == before
+
+
+def test_edit_updates_slack_destination_without_channels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/T0/B0/X")
+    store = tmp_path / "scheduler_tasks.json"
+    task = add_task(
+        ScheduledTask(
+            id="slack-loop",
+            name="Slack alerts",
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 8 * * *",
+            provider=Provider.SLACK,
+            chat_id="C111",
+            params={
+                LOOP_PROMPT_PARAM: "Check alerts",
+                LOOP_CHANNELS_PARAM: "slack",
+                LOOP_SLACK_CHAT_ID_PARAM: "C111",
+            },
+        ),
+        store,
+    )
+    result, error = edit_loop(
+        (task.id,),
+        {"slack_chat_id": "C999"},
+        loop_id=task.id,
+        store_path=store,
+    )
+    assert result is not None and not error
+    saved = get_task(task.id, store)
+    assert saved is not None
+    assert saved.params[LOOP_SLACK_CHAT_ID_PARAM] == "C999"

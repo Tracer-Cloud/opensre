@@ -54,6 +54,12 @@ _DESTINATION_PARAMS = {
     "slack_chat_id": (Provider.SLACK, LOOP_SLACK_CHAT_ID_PARAM),
     "telegram_chat_id": (Provider.TELEGRAM, LOOP_TELEGRAM_CHAT_ID_PARAM),
 }
+_DESTINATION_PROVIDERS = {
+    "slack_chat_id": Provider.SLACK,
+    "telegram_chat_id": Provider.TELEGRAM,
+    "email_to": Provider.EMAIL,
+    "email_account": Provider.EMAIL,
+}
 
 
 def loop_prompt_editable(task: ScheduledTask) -> bool:
@@ -152,7 +158,7 @@ def _definition_patch(
         params[LOOP_MODE_PARAM] = changes["mode"]
     if PRIVATE_FIELD in changes:
         params[LOOP_PRIVATE_PARAM] = changes[PRIVATE_FIELD]
-    if "channels" in changes:
+    if any(field in changes for field in DELIVERY_FIELDS):
         _apply_delivery(task, params, changes)
     if "cron" in changes or "timezone" in changes:
         timezone = changes.get("timezone", task.timezone)
@@ -187,17 +193,34 @@ def _apply_delivery(
     def current(field: str, param: str) -> str:
         return changes[field] if field in changes else params.get(param, "")
 
-    slack = current("slack_chat_id", LOOP_SLACK_CHAT_ID_PARAM)
-    telegram = current("telegram_chat_id", LOOP_TELEGRAM_CHAT_ID_PARAM)
+    slack = current("slack_chat_id", LOOP_SLACK_CHAT_ID_PARAM) or (
+        task.chat_id if "slack_chat_id" not in changes and task.provider is Provider.SLACK else ""
+    )
+    telegram = current("telegram_chat_id", LOOP_TELEGRAM_CHAT_ID_PARAM) or (
+        task.chat_id
+        if "telegram_chat_id" not in changes and task.provider is Provider.TELEGRAM
+        else ""
+    )
     email_to = current("email_to", LOOP_EMAIL_TO_PARAM)
     email_account = current("email_account", LOOP_EMAIL_ACCOUNT_PARAM)
+    raw_channels = (
+        changes["channels"]
+        if "channels" in changes
+        else (params.get(LOOP_CHANNELS_PARAM, "").strip() or task.provider.value)
+    )
     providers = normalize_loop_channels(
-        changes["channels"].split(","),
+        raw_channels.split(","),
         telegram_chat_id=telegram,
         slack_chat_id=slack,
         email_to=email_to,
         email_account=email_account,
     )
+    if "channels" not in changes:
+        for field, provider in _DESTINATION_PROVIDERS.items():
+            if field in changes and provider not in providers:
+                raise ValueError(
+                    f"cannot update {field} because {provider.value} is not an active delivery channel"
+                )
     params[LOOP_CHANNELS_PARAM] = ",".join(provider.value for provider in providers)
     for field, (provider, param) in _DESTINATION_PARAMS.items():
         value = (slack if field == "slack_chat_id" else telegram).strip()
