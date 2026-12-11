@@ -436,6 +436,63 @@ class TestEdgeCases:
         result = evaluator.scan("key=AKIAIOSFODNN7EXAMPLE")
         assert len(result.matches) == 1
 
+    def test_match_cap_does_not_bypass_later_block_rule(self) -> None:
+        evaluator = GuardrailEvaluator(
+            [
+                _rule(name="noisy_audit", action="audit", patterns=[r"noise"]),
+                _rule(name="blocker", action="block", keywords=["forbidden"]),
+            ]
+        )
+        text = ("noise " * 1005) + "forbidden"
+        assert evaluator.should_block(text) is True
+        with pytest.raises(GuardrailBlockedError) as exc_info:
+            evaluator.apply(text)
+        assert exc_info.value.rule_names == ("blocker",)
+
+    def test_match_cap_does_not_bypass_later_redact_rule(self) -> None:
+        evaluator = GuardrailEvaluator(
+            [
+                _rule(name="noisy_audit", action="audit", keywords=["noise"]),
+                _rule(name="secret_key", action="redact", keywords=["top_secret_value"]),
+            ]
+        )
+        text = ("noise " * 1005) + "top_secret_value"
+        result = evaluator.apply(text)
+        assert "top_secret_value" not in result
+        assert result.endswith("[REDACTED:secret_key]")
+
+    def test_match_cap_does_not_starve_later_pattern_or_keyword_in_same_rule(self) -> None:
+        evaluator = GuardrailEvaluator(
+            [
+                _rule(
+                    name="multi",
+                    action="redact",
+                    patterns=[r"noise", r"AKIA[A-Z0-9]{16}"],
+                    keywords=["top_secret_value"],
+                )
+            ]
+        )
+        text = ("noise " * 1005) + "AKIAIOSFODNN7EXAMPLE top_secret_value"
+        result = evaluator.apply(text)
+        assert "AKIAIOSFODNN7EXAMPLE" not in result
+        assert "top_secret_value" not in result
+
+    def test_empty_keyword_does_not_starve_later_rules(self) -> None:
+        evaluator = GuardrailEvaluator(
+            [
+                _rule(name="empty_kw", action="audit", keywords=[""]),
+                _rule(name="blocker", action="block", keywords=["forbidden"]),
+            ]
+        )
+        assert evaluator.should_block("forbidden") is True
+        with pytest.raises(GuardrailBlockedError):
+            evaluator.apply("forbidden")
+
+    def test_single_pattern_still_capped_at_max_matches(self) -> None:
+        evaluator = GuardrailEvaluator([_rule(name="noisy", action="audit", patterns=[r"x"])])
+        result = evaluator.scan("x" * 1500)
+        assert len(result.matches) == 1000
+
 
 class TestShouldBlock:
     def test_true_for_block_rule(self) -> None:

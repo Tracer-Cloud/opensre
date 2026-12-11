@@ -98,7 +98,7 @@ class GuardrailEvaluator:
 
         for rule in self._rules:
             for pattern in rule.patterns:
-                for m in pattern.finditer(text):
+                for pattern_matches, m in enumerate(pattern.finditer(text), start=1):
                     matches.append(
                         ScanMatch(
                             rule_name=rule.name,
@@ -108,15 +108,13 @@ class GuardrailEvaluator:
                             end=m.end(),
                         )
                     )
-                    if len(matches) >= _MAX_MATCHES:
+                    if pattern_matches >= _MAX_MATCHES:
                         break
-                if len(matches) >= _MAX_MATCHES:
-                    break
-
-            if len(matches) >= _MAX_MATCHES:
-                break
 
             for keyword in rule.keywords:
+                if not keyword:
+                    continue
+                keyword_matches = 0
                 start = 0
                 while True:
                     idx = text_lower.find(keyword, start)
@@ -131,13 +129,10 @@ class GuardrailEvaluator:
                             end=idx + len(keyword),
                         )
                     )
-                    if len(matches) >= _MAX_MATCHES:
+                    keyword_matches += 1
+                    if keyword_matches >= _MAX_MATCHES:
                         break
                     start = idx + len(keyword)
-                if len(matches) >= _MAX_MATCHES:
-                    break
-            if len(matches) >= _MAX_MATCHES:
-                break
 
         blocking_rules = tuple(m.rule_name for m in matches if m.action == GuardrailAction.BLOCK)
         return ScanResult(
