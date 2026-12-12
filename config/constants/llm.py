@@ -124,6 +124,13 @@ CUSTOM_ANTHROPIC_REASONING_MODEL_ENV: Final[str] = "CUSTOM_ANTHROPIC_REASONING_M
 CUSTOM_ANTHROPIC_CLASSIFICATION_MODEL_ENV: Final[str] = "CUSTOM_ANTHROPIC_CLASSIFICATION_MODEL"
 CUSTOM_ANTHROPIC_TOOLCALL_MODEL_ENV: Final[str] = "CUSTOM_ANTHROPIC_TOOLCALL_MODEL"
 
+# Atlara model env-var names, shared by the provider catalog, the setup
+# wizard and ``opensre config``.
+ATLARA_MODEL_ENV: Final[str] = "ATLARA_MODEL"
+ATLARA_REASONING_MODEL_ENV: Final[str] = "ATLARA_REASONING_MODEL"
+ATLARA_CLASSIFICATION_MODEL_ENV: Final[str] = "ATLARA_CLASSIFICATION_MODEL"
+ATLARA_TOOLCALL_MODEL_ENV: Final[str] = "ATLARA_TOOLCALL_MODEL"
+
 # --- Base-URL value normalizers ----------------------------------------------
 
 _LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1"})

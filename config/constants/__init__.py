@@ -863,6 +863,18 @@ if TYPE_CHECKING:
         ATLARA_API_KEY_ENV as ATLARA_API_KEY_ENV,
     )
     from config.constants.llm import (
+        ATLARA_CLASSIFICATION_MODEL_ENV as ATLARA_CLASSIFICATION_MODEL_ENV,
+    )
+    from config.constants.llm import (
+        ATLARA_MODEL_ENV as ATLARA_MODEL_ENV,
+    )
+    from config.constants.llm import (
+        ATLARA_REASONING_MODEL_ENV as ATLARA_REASONING_MODEL_ENV,
+    )
+    from config.constants.llm import (
+        ATLARA_TOOLCALL_MODEL_ENV as ATLARA_TOOLCALL_MODEL_ENV,
+    )
+    from config.constants.llm import (
         AZURE_OPENAI_API_KEY_ENV as AZURE_OPENAI_API_KEY_ENV,
     )
     from config.constants.llm import (

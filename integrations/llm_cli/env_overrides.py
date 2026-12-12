@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 from typing import Final
 
+from config.constants.llm import ATLARA_API_KEY_ENV
+
 OPENAI_PLATFORM_ENV_KEYS: Final[tuple[str, ...]] = (
     "OPENAI_API_KEY",
     "OPENAI_ORG_ID",
@@ -26,7 +28,7 @@ HTTP_LLM_PROVIDER_ENV_KEYS: Final[tuple[str, ...]] = (
     "OPENROUTER_API_KEY",
     "TRUSTEDROUTER_API_KEY",
     "STRAITLY_API_KEY",
-    "ATLARA_API_KEY",
+    ATLARA_API_KEY_ENV,
     "DEEPSEEK_API_KEY",
     "GEMINI_API_KEY",
     "NVIDIA_API_KEY",

@@ -8,6 +8,10 @@ from enum import StrEnum
 
 from config.constants.llm import (
     ATLARA_API_KEY_ENV,
+    ATLARA_CLASSIFICATION_MODEL_ENV,
+    ATLARA_MODEL_ENV,
+    ATLARA_REASONING_MODEL_ENV,
+    ATLARA_TOOLCALL_MODEL_ENV,
     AZURE_OPENAI_API_KEY_ENV,
     AZURE_OPENAI_API_VERSION_ENV,
     AZURE_OPENAI_BASE_URL_ENV,
@@ -717,12 +721,12 @@ SUPPORTED_PROVIDERS = (
         label="Atlara",
         group="Hosted providers",
         api_key_env=ATLARA_API_KEY_ENV,
-        model_env="ATLARA_REASONING_MODEL",
+        model_env=ATLARA_REASONING_MODEL_ENV,
         default_model=ATLARA_REASONING_MODEL,
         models=ATLARA_MODELS,
-        legacy_model_env="ATLARA_MODEL",
-        toolcall_model_env="ATLARA_TOOLCALL_MODEL",
-        classification_model_env="ATLARA_CLASSIFICATION_MODEL",
+        legacy_model_env=ATLARA_MODEL_ENV,
+        toolcall_model_env=ATLARA_TOOLCALL_MODEL_ENV,
+        classification_model_env=ATLARA_CLASSIFICATION_MODEL_ENV,
         allow_custom_models=True,
     ),
     ProviderOption(
