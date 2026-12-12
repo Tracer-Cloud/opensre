@@ -48,6 +48,7 @@ DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1"
 STRAITLY_BASE_URL = "https://api.straitly.ai/v1"
+AIGROW_BASE_URL = "https://aigrow.gg/v1"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -92,6 +93,14 @@ PROVIDER_MODEL_DEFAULTS: dict[str, ProviderModelDefaults] = {
         classification="deepseek/deepseek-v4-1-flash-1017",
         toolcall="deepseek/deepseek-v4-1-flash-1017",
         base_url=STRAITLY_BASE_URL,
+    ),
+    "aigrow": ProviderModelDefaults(
+        provider="aigrow",
+        settings_key="aigrow",
+        reasoning="claude-sonnet-5.5",
+        classification="claude-haiku-5.5",
+        toolcall="claude-haiku-5.5",
+        base_url=AIGROW_BASE_URL,
     ),
     "deepseek": ProviderModelDefaults(
         provider="deepseek",
@@ -216,6 +225,10 @@ STRAITLY_REASONING_MODEL = _defaults("straitly").reasoning
 STRAITLY_CLASSIFICATION_MODEL = _defaults("straitly").classification
 STRAITLY_TOOLCALL_MODEL = _defaults("straitly").toolcall
 
+AIGROW_REASONING_MODEL = _defaults("aigrow").reasoning
+AIGROW_CLASSIFICATION_MODEL = _defaults("aigrow").classification
+AIGROW_TOOLCALL_MODEL = _defaults("aigrow").toolcall
+
 DEEPSEEK_REASONING_MODEL = _defaults("deepseek").reasoning
 DEEPSEEK_CLASSIFICATION_MODEL = _defaults("deepseek").classification
 DEEPSEEK_TOOLCALL_MODEL = _defaults("deepseek").toolcall
@@ -263,6 +276,7 @@ OPENAI_LLM_CONFIG = model_config_for("openai")
 OPENROUTER_LLM_CONFIG = model_config_for("openrouter")
 TRUSTEDROUTER_LLM_CONFIG = model_config_for("trustedrouter")
 STRAITLY_LLM_CONFIG = model_config_for("straitly")
+AIGROW_LLM_CONFIG = model_config_for("aigrow")
 DEEPSEEK_LLM_CONFIG = model_config_for("deepseek")
 GROQ_LLM_CONFIG = model_config_for("groq")
 AZURE_OPENAI_LLM_CONFIG = model_config_for("azure-openai")
@@ -344,6 +358,11 @@ __all__ = [
     "STRAITLY_LLM_CONFIG",
     "STRAITLY_REASONING_MODEL",
     "STRAITLY_TOOLCALL_MODEL",
+    "AIGROW_BASE_URL",
+    "AIGROW_CLASSIFICATION_MODEL",
+    "AIGROW_LLM_CONFIG",
+    "AIGROW_REASONING_MODEL",
+    "AIGROW_TOOLCALL_MODEL",
     "TRUSTEDROUTER_BASE_URL",
     "TRUSTEDROUTER_CLASSIFICATION_MODEL",
     "TRUSTEDROUTER_LLM_CONFIG",

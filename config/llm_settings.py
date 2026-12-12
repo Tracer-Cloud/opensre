@@ -33,6 +33,9 @@ from config.llm_auth.provider_catalog import (
     SUPPORTED_PROVIDER_VALUES,
 )
 from config.llm_models import (
+    AIGROW_CLASSIFICATION_MODEL,
+    AIGROW_REASONING_MODEL,
+    AIGROW_TOOLCALL_MODEL,
     ANTHROPIC_CLASSIFICATION_MODEL,
     ANTHROPIC_REASONING_MODEL,
     ANTHROPIC_TOOLCALL_MODEL,
@@ -117,6 +120,7 @@ LLMProvider = Literal[
     "openrouter",
     "trustedrouter",
     "straitly",
+    "aigrow",
     "deepseek",
     "gemini",
     "nvidia",
@@ -240,6 +244,7 @@ class LLMSettings(StrictConfigModel):
     openrouter_api_key: str = ""
     trustedrouter_api_key: str = ""
     straitly_api_key: str = ""
+    aigrow_api_key: str = ""
     deepseek_api_key: str = ""
     gemini_api_key: str = ""
     nvidia_api_key: str = ""
@@ -265,6 +270,9 @@ class LLMSettings(StrictConfigModel):
     straitly_reasoning_model: str = STRAITLY_REASONING_MODEL
     straitly_classification_model: str = STRAITLY_CLASSIFICATION_MODEL
     straitly_toolcall_model: str = STRAITLY_TOOLCALL_MODEL
+    aigrow_reasoning_model: str = AIGROW_REASONING_MODEL
+    aigrow_classification_model: str = AIGROW_CLASSIFICATION_MODEL
+    aigrow_toolcall_model: str = AIGROW_TOOLCALL_MODEL
     deepseek_reasoning_model: str = DEEPSEEK_REASONING_MODEL
     deepseek_classification_model: str = DEEPSEEK_CLASSIFICATION_MODEL
     deepseek_toolcall_model: str = DEEPSEEK_TOOLCALL_MODEL

@@ -376,6 +376,7 @@ EXPORTS: dict[str, str] = {
     "OPENAI_API_KEY_ENV": "llm",
     "OPENAI_BASE_URL_ENV": "llm",
     "STRAITLY_API_KEY_ENV": "llm",
+    "AIGROW_API_KEY_ENV": "llm",
     "AZURE_OPENAI_API_VERSION_ENV": "llm",
     "AZURE_OPENAI_BASE_URL_ENV": "llm",
     "LLM_AUTH_METHOD_ENV": "llm",

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from config.constants.llm import (
+    AIGROW_API_KEY_ENV,
     AZURE_OPENAI_API_KEY_ENV,
     AZURE_OPENAI_API_VERSION_ENV,
     AZURE_OPENAI_BASE_URL_ENV,
@@ -20,6 +21,8 @@ from config.constants.llm import (
 from config.llm_auth.provider_catalog import CredentialKind, require_provider_spec
 from config.llm_auth.subscriptions import SUBSCRIPTION_PROVIDERS
 from config.llm_models import (
+    AIGROW_REASONING_MODEL,
+    AIGROW_TOOLCALL_MODEL,
     ANTHROPIC_REASONING_MODEL,
     AZURE_OPENAI_REASONING_MODEL,
     BEDROCK_REASONING_MODEL,
@@ -251,6 +254,20 @@ STRAITLY_MODELS = (
     ModelOption(value="grok-4.7", label="Grok 4.7 (via Straitly)"),
     ModelOption(value="moonshotai/kimi-k3", label="Kimi K3 (via Straitly)"),
     ModelOption(value="qwen/qwen3.8-max", label="Qwen3.8 Max (via Straitly)"),
+)
+
+# Source: https://aigrow.gg/v1/models
+# AIGROW takes the model id exactly as listed there; the first two are the
+# reasoning and toolcall/classification defaults.
+AIGROW_MODELS = (
+    ModelOption(value=AIGROW_REASONING_MODEL, label="Claude Sonnet 5.5 (via AIGROW)"),
+    ModelOption(value=AIGROW_TOOLCALL_MODEL, label="Claude Haiku 5.5 (via AIGROW)"),
+    ModelOption(value="claude-opus-5.5", label="Claude Opus 5.5 (via AIGROW)"),
+    ModelOption(value="gpt-6.3-astra", label="GPT-6.3 Astra (via AIGROW)"),
+    ModelOption(value="gpt-6.1-sol", label="GPT-6.1 Sol (via AIGROW)"),
+    ModelOption(value="gemini-4-neon", label="Gemini 4 Neon (via AIGROW)"),
+    ModelOption(value="grok-4.7", label="Grok 4.7 (via AIGROW)"),
+    ModelOption(value="kimi-k3.1-pro", label="Kimi K3.1 Pro (via AIGROW)"),
 )
 
 DEEPSEEK_MODELS = (
@@ -694,6 +711,19 @@ SUPPORTED_PROVIDERS = (
         legacy_model_env="STRAITLY_MODEL",
         toolcall_model_env="STRAITLY_TOOLCALL_MODEL",
         classification_model_env="STRAITLY_CLASSIFICATION_MODEL",
+        allow_custom_models=True,
+    ),
+    ProviderOption(
+        value="aigrow",
+        label="AIGROW",
+        group="Hosted providers",
+        api_key_env=AIGROW_API_KEY_ENV,
+        model_env="AIGROW_REASONING_MODEL",
+        default_model=AIGROW_REASONING_MODEL,
+        models=AIGROW_MODELS,
+        legacy_model_env="AIGROW_MODEL",
+        toolcall_model_env="AIGROW_TOOLCALL_MODEL",
+        classification_model_env="AIGROW_CLASSIFICATION_MODEL",
         allow_custom_models=True,
     ),
     ProviderOption(

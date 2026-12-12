@@ -36,6 +36,15 @@ def test_straitly_api_key_env_is_a_public_constant() -> None:
     assert PROVIDER_BY_VALUE["straitly"].api_key_env == STRAITLY_API_KEY_ENV
 
 
+def test_aigrow_api_key_env_is_a_public_constant() -> None:
+    from config.constants import AIGROW_API_KEY_ENV
+    from config.constants.llm import AIGROW_API_KEY_ENV as leaf_name
+
+    assert AIGROW_API_KEY_ENV == "AIGROW_API_KEY"
+    assert leaf_name == AIGROW_API_KEY_ENV
+    assert PROVIDER_BY_VALUE["aigrow"].api_key_env == AIGROW_API_KEY_ENV
+
+
 def test_api_key_env_map_contains_only_managed_api_key_providers() -> None:
     expected = {
         spec.value: spec.api_key_env for spec in PROVIDER_SPECS if spec.credential_kind == "api_key"
