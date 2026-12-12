@@ -36,6 +36,15 @@ def test_straitly_api_key_env_is_a_public_constant() -> None:
     assert PROVIDER_BY_VALUE["straitly"].api_key_env == STRAITLY_API_KEY_ENV
 
 
+def test_atlara_api_key_env_is_a_public_constant() -> None:
+    from config.constants import ATLARA_API_KEY_ENV
+    from config.constants.llm import ATLARA_API_KEY_ENV as leaf_name
+
+    assert ATLARA_API_KEY_ENV == "ATLARA_API_KEY"
+    assert leaf_name == ATLARA_API_KEY_ENV
+    assert PROVIDER_BY_VALUE["atlara"].api_key_env == ATLARA_API_KEY_ENV
+
+
 def test_api_key_env_map_contains_only_managed_api_key_providers() -> None:
     expected = {
         spec.value: spec.api_key_env for spec in PROVIDER_SPECS if spec.credential_kind == "api_key"

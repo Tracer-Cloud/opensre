@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from config.constants.llm import (
+    ATLARA_API_KEY_ENV,
+    ATLARA_CLASSIFICATION_MODEL_ENV,
+    ATLARA_MODEL_ENV,
+    ATLARA_REASONING_MODEL_ENV,
+    ATLARA_TOOLCALL_MODEL_ENV,
     AZURE_OPENAI_API_KEY_ENV,
     AZURE_OPENAI_API_VERSION_ENV,
     AZURE_OPENAI_BASE_URL_ENV,
@@ -21,6 +26,8 @@ from config.llm_auth.provider_catalog import CredentialKind, require_provider_sp
 from config.llm_auth.subscriptions import SUBSCRIPTION_PROVIDERS
 from config.llm_models import (
     ANTHROPIC_REASONING_MODEL,
+    ATLARA_REASONING_MODEL,
+    ATLARA_TOOLCALL_MODEL,
     AZURE_OPENAI_REASONING_MODEL,
     BEDROCK_REASONING_MODEL,
     DEEPSEEK_REASONING_MODEL,
@@ -251,6 +258,19 @@ STRAITLY_MODELS = (
     ModelOption(value="grok-4.7", label="Grok 4.7 (via Straitly)"),
     ModelOption(value="moonshotai/kimi-k3", label="Kimi K3 (via Straitly)"),
     ModelOption(value="qwen/qwen3.8-max", label="Qwen3.8 Max (via Straitly)"),
+)
+
+# Source: https://api.atlara.ai/v1/models
+# Atlara takes the model id exactly as listed there; the first two are the
+# reasoning and toolcall/classification defaults.
+ATLARA_MODELS = (
+    ModelOption(value=ATLARA_REASONING_MODEL, label="GLM-5.3 (via Atlara)"),
+    ModelOption(value=ATLARA_TOOLCALL_MODEL, label="DeepSeek V4.1 Flash (via Atlara)"),
+    ModelOption(value="qwen/qwen3.8-27b", label="Qwen3.8 27B (via Atlara)"),
+    ModelOption(value="sonnet-5.5", label="Claude Sonnet 5.5 (via Atlara)"),
+    ModelOption(value="claude-haiku-5.5", label="Claude Haiku 5.5 (via Atlara)"),
+    ModelOption(value="gpt-sol-6.2", label="GPT Sol 6.2 (via Atlara)"),
+    ModelOption(value="gemini-3.8-flash", label="Gemini 3.8 Flash (via Atlara)"),
 )
 
 DEEPSEEK_MODELS = (
@@ -694,6 +714,19 @@ SUPPORTED_PROVIDERS = (
         legacy_model_env="STRAITLY_MODEL",
         toolcall_model_env="STRAITLY_TOOLCALL_MODEL",
         classification_model_env="STRAITLY_CLASSIFICATION_MODEL",
+        allow_custom_models=True,
+    ),
+    ProviderOption(
+        value="atlara",
+        label="Atlara",
+        group="Hosted providers",
+        api_key_env=ATLARA_API_KEY_ENV,
+        model_env=ATLARA_REASONING_MODEL_ENV,
+        default_model=ATLARA_REASONING_MODEL,
+        models=ATLARA_MODELS,
+        legacy_model_env=ATLARA_MODEL_ENV,
+        toolcall_model_env=ATLARA_TOOLCALL_MODEL_ENV,
+        classification_model_env=ATLARA_CLASSIFICATION_MODEL_ENV,
         allow_custom_models=True,
     ),
     ProviderOption(

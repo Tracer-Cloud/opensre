@@ -156,6 +156,13 @@ class TestGpt56CatalogPresence:
         assert "claude-sonnet-5-5" in values
         assert "deepseek/deepseek-v4-1-flash-1017" in values
 
+    def test_atlara_picker_uses_tier_defaults(self) -> None:
+        option = PROVIDER_BY_VALUE["atlara"]
+        values = {model.value for model in option.models}
+        assert option.default_model == "GLM-5.3"
+        assert "GLM-5.3" in values
+        assert "DeepSeek-V4.1-Flash" in values
+
     def test_trustedrouter_picker_uses_namespaced_ids(self) -> None:
         # TrustedRouter rejects a bare model id ("gpt-5.4-mini"), so every
         # quick-pick — routing policy or pinned vendor model — must be

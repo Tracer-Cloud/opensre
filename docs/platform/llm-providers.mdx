@@ -38,6 +38,7 @@ Each provider has two model roles:
 | OpenRouter | `LLM_PROVIDER=openrouter`<br />`OPENROUTER_API_KEY` | Reasoning: `openrouter/auto`<br />Toolcall: `openrouter/auto` |
 | TrustedRouter | `LLM_PROVIDER=trustedrouter`<br />`TRUSTEDROUTER_API_KEY` | Reasoning: `trustedrouter/auto`<br />Toolcall: `trustedrouter/auto` |
 | Straitly | `LLM_PROVIDER=straitly`<br />`STRAITLY_API_KEY` | Reasoning: `claude-sonnet-5-5`<br />Toolcall: `deepseek/deepseek-v4-1-flash-1017` |
+| Atlara | `LLM_PROVIDER=atlara`<br />`ATLARA_API_KEY` | Reasoning: `GLM-5.3`<br />Toolcall: `DeepSeek-V4.1-Flash` |
 | DeepSeek | `LLM_PROVIDER=deepseek`<br />`DEEPSEEK_API_KEY` | Reasoning: `deepseek-v4-pro`<br />Toolcall: `deepseek-v4-flash` |
 | Google Gemini API key | `LLM_PROVIDER=gemini`<br />`GEMINI_API_KEY` | Reasoning: `gemini-3.1-pro-preview`<br />Toolcall: `gemini-3.1-flash-lite` |
 | NVIDIA NIM | `LLM_PROVIDER=nvidia`<br />`NVIDIA_API_KEY` | Reasoning: `meta/llama-3.1-405b-instruct`<br />Toolcall: `meta/llama-3.1-8b-instruct` |
@@ -158,6 +159,7 @@ request; OpenSRE still handles schema cleanup, retries, and message replay.
 | `openrouter` | OpenAI-compatible SDK | `openai/<model>` + OpenRouter base URL | Opt-in |
 | `trustedrouter` | OpenAI-compatible SDK | `openai/<model>` + TrustedRouter base URL | Opt-in |
 | `straitly` | OpenAI-compatible SDK | `openai/<model>` + Straitly base URL | Opt-in |
+| `atlara` | OpenAI-compatible SDK | `openai/<model>` + Atlara base URL | Opt-in |
 | `deepseek` | OpenAI-compatible SDK | `openai/<model>` + DeepSeek base URL | Opt-in |
 | `gemini` | OpenAI-compatible SDK | `openai/<model>` + Gemini base URL | Opt-in |
 | `nvidia` | OpenAI-compatible SDK | `openai/<model>` + NVIDIA NIM base URL | Opt-in |
@@ -564,6 +566,29 @@ OpenAI-compatible gateway. Base URL: `https://api.straitly.ai/v1`; keys at
 [straitly.ai/app/keys](https://straitly.ai/app/keys). Use model ids exactly as
 listed by `GET /v1/models`. Defaults are `claude-sonnet-5-5` for reasoning and
 `deepseek/deepseek-v4-1-flash-1017` for toolcall and classification.
+
+</Accordion>
+
+<Accordion title="Atlara">
+
+```bash
+export LLM_PROVIDER=atlara
+export ATLARA_API_KEY=...
+# Optional override (single value applies to all roles if set):
+export ATLARA_MODEL=GLM-5.3
+# Or per role:
+export ATLARA_REASONING_MODEL=GLM-5.3
+export ATLARA_TOOLCALL_MODEL=DeepSeek-V4.1-Flash
+```
+
+Local-first, OpenAI-compatible API: the Atlara desktop app runs open models on
+your own computer, and the same API serves open models (DeepSeek, GLM, Qwen) and
+Claude, GPT and Gemini in the cloud with one key. Base URL:
+`https://api.atlara.ai/v1`; keys at [cloud.atlara.ai](https://cloud.atlara.ai);
+docs at [cloud.atlara.ai/docs](https://cloud.atlara.ai/docs). Model ids are
+case-sensitive; use them exactly as listed by `GET /v1/models`. Defaults are
+`GLM-5.3` for reasoning and `DeepSeek-V4.1-Flash` for toolcall and
+classification.
 
 </Accordion>
 
