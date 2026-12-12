@@ -26,6 +26,7 @@ def test_registry_entries_are_well_formed() -> None:
         "openrouter",
         "trustedrouter",
         "straitly",
+        "atlara",
         "deepseek",
         "gemini",
         "nvidia",

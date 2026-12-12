@@ -7,6 +7,7 @@ from enum import StrEnum
 
 from config.constants.llm import (
     ANTHROPIC_API_KEY_ENV,
+    ATLARA_API_KEY_ENV,
     AZURE_OPENAI_API_KEY_ENV,
     AZURE_OPENAI_API_VERSION_ENV,
     AZURE_OPENAI_BASE_URL_ENV,
@@ -135,6 +136,17 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
         legacy_model_env="STRAITLY_MODEL",
         toolcall_model_env="STRAITLY_TOOLCALL_MODEL",
         classification_model_env="STRAITLY_CLASSIFICATION_MODEL",
+        allow_custom_models=True,
+    ),
+    ProviderSpec(
+        value="atlara",
+        label="Atlara",
+        credential_kind=CredentialKind.API_KEY,
+        api_key_env=ATLARA_API_KEY_ENV,
+        model_env="ATLARA_REASONING_MODEL",
+        legacy_model_env="ATLARA_MODEL",
+        toolcall_model_env="ATLARA_TOOLCALL_MODEL",
+        classification_model_env="ATLARA_CLASSIFICATION_MODEL",
         allow_custom_models=True,
     ),
     ProviderSpec(

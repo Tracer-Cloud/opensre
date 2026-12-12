@@ -6,11 +6,14 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from config.constants.llm import (
+    ATLARA_API_KEY_ENV,
     CUSTOM_OPENAI_API_KEY_ENV,
     STRAITLY_API_KEY_ENV,
     TRUSTEDROUTER_API_KEY_ENV,
 )
 from config.llm_models import (
+    ATLARA_BASE_URL,
+    ATLARA_LLM_CONFIG,
     CUSTOM_OPENAI_LLM_CONFIG,
     DEEPSEEK_BASE_URL,
     DEEPSEEK_LLM_CONFIG,
@@ -77,6 +80,12 @@ OPENAI_COMPATIBLE_PROVIDERS: Final[dict[str, OpenAICompatProvider]] = {
         STRAITLY_BASE_URL,
         STRAITLY_API_KEY_ENV,
         "straitly",
+    ),
+    "atlara": OpenAICompatProvider(
+        ATLARA_LLM_CONFIG,
+        ATLARA_BASE_URL,
+        ATLARA_API_KEY_ENV,
+        "atlara",
     ),
     "deepseek": OpenAICompatProvider(
         DEEPSEEK_LLM_CONFIG,
