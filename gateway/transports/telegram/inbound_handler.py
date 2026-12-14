@@ -18,6 +18,7 @@ from gateway.core.billing.turn_metering import bound_turn_metering
 from gateway.core.middleware.active_turns import ActiveTurnRegistry
 from gateway.core.middleware.approvals import ApprovalBroker, approval_tool_hooks
 from gateway.core.middleware.terminal_outcome import TerminalOutcomeArbiter
+from gateway.core.single_message_output import log_preview
 from gateway.core.storage import SessionResolver
 from gateway.transports.telegram.approvals import TelegramApprovalPrompter
 from gateway.transports.telegram.inbound_security import (
@@ -89,9 +90,7 @@ async def handle_polled_inbound_telegram_message(
             if session is None:
                 return
 
-            preview = event.text.replace("\n", " ").strip()
-            if len(preview) > 80:
-                preview = f"{preview[:77]}..."
+            preview = log_preview(event.text)
             logger.info(
                 "inbound user=%s chat=%s session=%s principal=%s text=%r",
                 event.user_id,

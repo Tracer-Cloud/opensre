@@ -445,6 +445,9 @@ def _init_sentry_once(
         release=release,
         send_default_pii=False,
         attach_stacktrace=True,
+        # Locals hold integration configs and auth headers whose reprs carry
+        # tokens; name-based scrubbing cannot see inside them.
+        include_local_variables=False,
         sample_rate=sample_rate,
         traces_sample_rate=traces_sample_rate,
         max_breadcrumbs=SENTRY_MAX_BREADCRUMBS,

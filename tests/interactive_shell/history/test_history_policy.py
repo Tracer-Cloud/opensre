@@ -42,6 +42,10 @@ _PK = "PRIVATE " + "KEY"
             "[REDACTED:jwt]",
         ),
         ("psql --password=hunter2 -h db", "[REDACTED:password]"),
+        ("gho_" + "c" * 36, "[REDACTED:github_token]"),
+        ("glpat-" + "d" * 20, "[REDACTED:gitlab_token]"),
+        ("1//" + "e" * 40, "[REDACTED:google_token]"),
+        ("postgres://admin:" + "f" * 10 + "@db:5432/app", "postgres://[REDACTED]@"),
         (
             f"-----BEGIN RSA {_PK}-----\nMIIEvQIBADANBgkq\n-----END RSA {_PK}-----",
             "[REDACTED:private_key]",

@@ -15,6 +15,7 @@ with components (Discord) do not use this base.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 import time
@@ -35,11 +36,13 @@ _LOG_PREVIEW_LIMIT = 500
 
 
 def log_preview(text: str) -> str:
-    """One-line, length-capped rendering of outbound text for the server log."""
-    preview = text.replace("\n", " ").strip()
-    if len(preview) > _LOG_PREVIEW_LIMIT:
-        return f"{preview[: _LOG_PREVIEW_LIMIT - 3]}..."
-    return preview
+    """Length and short digest of chat text for the server log, never the text.
+
+    Members paste credentials into chat and the agent quotes tool output, so
+    message bodies stay out of logs; the digest still matches a reported message.
+    """
+    digest = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12]
+    return f"<{len(text)} chars sha256:{digest}>"
 
 
 class MessageChannel(Protocol):

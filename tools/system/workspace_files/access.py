@@ -35,6 +35,11 @@ _SECRET_NAME_GLOBS = (
     ".vault-token",
     ".s3cfg",
     "credentials*.json",
+    ".credentials.json",
+    "application_default_credentials.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "*_history",
     "*.pem",
     "*.key",
     "*.p12",
@@ -56,9 +61,12 @@ _SECRET_NAME_GLOBS = (
 )
 #: Suffixes of the committed stand-ins for those files, which hold no values.
 _PLACEHOLDER_SUFFIXES = (".example", ".sample", ".template", ".dist", ".pub")
+#: CLI config directories under ``.config`` that hold login tokens; their bare
+#: names (``gh``, ``gcloud``) are too common in repositories to refuse anywhere.
+_SECRET_CONFIG_DIRECTORIES = frozenset({"gh", "gcloud"})
 #: Directories whose contents are credentials or version-control internals.
 SECRET_DIRECTORIES: frozenset[str] = frozenset(
-    {".git", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker"}
+    {".git", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".codex"}
 )
 
 
@@ -74,6 +82,11 @@ def holds_secrets(relative_path: str) -> bool:
     """
     parts = [part.casefold() for part in Path(relative_path).parts]
     if any(part in SECRET_DIRECTORIES for part in parts):
+        return True
+    if any(
+        parent == ".config" and child in _SECRET_CONFIG_DIRECTORIES
+        for parent, child in zip(parts, parts[1:], strict=False)
+    ):
         return True
     name = parts[-1] if parts else ""
     if name.endswith(_PLACEHOLDER_SUFFIXES):

@@ -11,7 +11,6 @@ import os
 import platform
 import queue
 import re
-import tempfile
 import threading
 import time
 import uuid
@@ -25,7 +24,7 @@ from typing import Final
 import httpx
 
 from config.account import account_metadata_path
-from config.constants import get_store_path
+from config.constants import ensure_opensre_tmp_dir, get_store_path
 from config.constants.analytics import (
     ANALYTICS_DISABLED_ENV,
     ANALYTICS_EVENT_SCHEMA_VERSION,
@@ -86,7 +85,6 @@ _ANONYMOUS_ID_LOCK_RETRY_SECONDS: Final[float] = 0.01
 
 _FAILURE_LOG_FILENAME: Final[str] = "analytics_errors.log"
 _FAILURE_LOG_MAX_BYTES: Final[int] = 64 * 1024
-_FALLBACK_FAILURE_LOG_PATH: Path = Path(tempfile.gettempdir()) / _FAILURE_LOG_FILENAME
 _HOME_PATH_RE: Final[re.Pattern[str]] = re.compile(r"/(?:Users|home)/[^/\s]+")
 _FAILURE_MESSAGE_MAX_LEN: Final[int] = 240
 _RESPONSE_DIAGNOSTIC_MAX_BYTES: Final[int] = 4096
@@ -735,7 +733,8 @@ def _log_failure(stage: str, error: BaseException, **extra: object) -> None:
 
     if primary_failed:
         with contextlib.suppress(Exception):
-            _write_failure_line(_FALLBACK_FAILURE_LOG_PATH, line)
+            # OpenSRE's own temp dir, which refuses one another user made first.
+            _write_failure_line(ensure_opensre_tmp_dir() / _FAILURE_LOG_FILENAME, line)
 
     _log_debug_line(
         f"failure stage={stage} error_type={type(error).__name__} "
