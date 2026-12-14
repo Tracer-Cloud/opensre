@@ -149,7 +149,7 @@ class JsonlSessionStore:
         with contextlib.suppress(Exception):
             path = session_path(session.session_id)
             with self._locked(path):
-                path.parent.mkdir(parents=True, exist_ok=True)
+                path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 record = {
                     "type": "session",
                     "version": 2,
@@ -158,7 +158,9 @@ class JsonlSessionStore:
                     "cwd": str(Path.cwd()),
                     "opensre_version": get_opensre_version(),
                 }
-                with path.open("w", encoding="utf-8") as fh:
+                # Transcripts carry tool output: readable by this user only.
+                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(descriptor, "w", encoding="utf-8") as fh:
                     fh.write(json.dumps(record, ensure_ascii=False) + "\n")
                     fh.flush()
                     os.fsync(fh.fileno())

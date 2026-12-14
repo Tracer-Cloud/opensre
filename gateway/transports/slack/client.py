@@ -143,6 +143,8 @@ class SlackWebApiClient:
                     text=text,
                     thread_ts=thread_ts,
                     blocks=list(blocks),
+                    unfurl_links=False,
+                    unfurl_media=False,
                 )
                 return str(response.get("ts") or "") or None
             except SlackApiError as exc:
@@ -151,10 +153,14 @@ class SlackWebApiClient:
                     exc.response.get("error"),
                 )
         try:
+            # Slack's servers fetch unfurled URLs, so a link the agent was
+            # steered into writing would leak its query string with no click.
             response = self._web_client.chat_postMessage(
                 channel=channel,
                 text=text,
                 thread_ts=thread_ts,
+                unfurl_links=False,
+                unfurl_media=False,
             )
         except SlackApiError as exc:
             logger.error("[slack-gateway] chat.postMessage failed: %s", exc.response.get("error"))

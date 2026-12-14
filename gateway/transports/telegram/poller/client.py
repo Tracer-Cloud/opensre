@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 _API_BASE = "https://api.telegram.org/bot{token}/{method}"
 # Telegram's 400 for an edit whose text and markup already match the message.
 _NOT_MODIFIED = "message is not modified"
+_NO_LINK_PREVIEW: dict[str, bool] = {"is_disabled": True}
 
 
 class TelegramBotClient:
@@ -49,7 +50,13 @@ class TelegramBotClient:
         parse_mode: str = "",
         reply_markup: Mapping[str, Any] | None = None,
     ) -> tuple[bool, str, str]:
-        payload: dict[str, Any] = {"chat_id": chat_id, "text": text}
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text,
+            # Telegram's servers fetch a previewed URL, so a link the agent was
+            # steered into writing would leak its query string with no click.
+            "link_preview_options": _NO_LINK_PREVIEW,
+        }
         if parse_mode:
             payload["parse_mode"] = parse_mode
         if reply_markup is not None:
@@ -73,6 +80,7 @@ class TelegramBotClient:
             "chat_id": chat_id,
             "message_id": int(message_id),
             "text": text,
+            "link_preview_options": _NO_LINK_PREVIEW,
         }
         if parse_mode:
             payload["parse_mode"] = parse_mode

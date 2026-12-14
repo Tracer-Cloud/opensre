@@ -19,6 +19,7 @@ from gateway.core.billing.turn_metering import bound_turn_metering
 from gateway.core.middleware.active_turns import ActiveTurnRegistry
 from gateway.core.middleware.approvals import ApprovalBroker, approval_tool_hooks
 from gateway.core.middleware.terminal_outcome import TerminalOutcomeArbiter
+from gateway.core.single_message_output import log_preview
 from gateway.core.storage import SessionResolver
 from gateway.transports.buzz.approvals import BuzzApprovalPrompter
 from gateway.transports.buzz.inbound_security import enforce_inbound_buzz_message_security
@@ -99,9 +100,7 @@ async def handle_polled_inbound_buzz_message(
         if session is None:
             return
 
-        preview = event.content.replace("\n", " ").strip()
-        if len(preview) > 80:
-            preview = f"{preview[:77]}..."
+        preview = log_preview(event.content)
         logger.info(
             "inbound pubkey=%s channel=%s session=%s text=%r",
             event.pubkey,

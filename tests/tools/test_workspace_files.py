@@ -118,6 +118,9 @@ def test_a_tracked_directory_replaced_by_a_link_is_not_followed(tmp_path: Path) 
         ".envrc",
         ".pgpass",
         "gcp/credentials.json",
+        ".config/gh/hosts.yml",
+        ".codex/auth.json",
+        ".zsh_history",
         ".git/config",
         ".ssh/known",
         # A disk that ignores case opens these as the names above.

@@ -75,7 +75,9 @@ def test_finalize_logs_outbound_edited_message(caplog) -> None:
     with caplog.at_level(logging.INFO, logger="gateway"):
         sink.finalize("hello\nteam")
 
-    assert "outbound chat=123 text='hello team'" in caplog.text
+    # Chat text never reaches the server log, only its length and digest.
+    assert "outbound chat=123 text='<10 chars sha256:" in caplog.text
+    assert "hello" not in caplog.text
 
 
 def test_finalize_logs_outbound_fallback_send(caplog) -> None:
@@ -87,7 +89,8 @@ def test_finalize_logs_outbound_fallback_send(caplog) -> None:
     with caplog.at_level(logging.INFO, logger="gateway"):
         sink.finalize("fallback message")
 
-    assert "outbound chat=123 text='fallback message'" in caplog.text
+    assert "outbound chat=123 text='<16 chars sha256:" in caplog.text
+    assert "fallback message" not in caplog.text
 
 
 def test_finalize_renders_headers_and_tables_as_html() -> None:

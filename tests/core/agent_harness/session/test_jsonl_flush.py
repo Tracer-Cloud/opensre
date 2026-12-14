@@ -13,6 +13,8 @@ how the records are gathered.
 from __future__ import annotations
 
 import json
+import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -276,3 +278,10 @@ def test_flush_parses_the_session_file_once(
 
     # Assert
     assert len(reads) == 1, f"flush parsed the session file {len(reads)} times"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_session_transcript_is_readable_by_its_owner_only(storage_home: Path) -> None:
+    session = _session("sess-private")
+    JsonlSessionStore().open_session(session)
+    assert stat.S_IMODE(session_path("sess-private").stat().st_mode) == 0o600
