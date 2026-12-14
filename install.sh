@@ -828,7 +828,7 @@ verify_checksum() {
     return
   fi
 
-  warn "No checksum verifier found (sha256sum, shasum, or openssl). Skipping checksum verification."
+  die "No checksum verifier found (sha256sum, shasum, or openssl); refusing to install an unverified archive."
 }
 
 binary_app_root() {
@@ -1549,11 +1549,14 @@ verify_release_checksum() {
     return
   fi
 
+  # An unverified archive is never installed. The main build drops its
+  # checksum for a moment while it is republished, so that case returns 1 and
+  # the caller fetches the release again; a versioned release never changes.
   if [ "$INSTALL_CHANNEL" = "main" ]; then
     warn "Main build release is missing checksum asset '${checksum_asset}'."
-  else
-    warn "Release v${version} is missing checksum asset '${checksum_asset}'."
+    return 1
   fi
+  die "Release v${version} is missing checksum asset '${checksum_asset}'; refusing to install an unverified archive."
 }
 
 download_and_verify_release_archive() {

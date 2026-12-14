@@ -1242,12 +1242,11 @@ function Install-OpenSre {
             }
         }
         else {
+            # An unverified archive is never installed.
             if ($resolvedChannel -eq "main") {
-                Write-Warning "Main build release is missing checksum asset '$archive.sha256'."
+                throw "Main build release is missing checksum asset '$archive.sha256' (it may be mid-republish); try again in a minute."
             }
-            else {
-                Write-Warning "Release v$version is missing checksum asset '$archive.sha256'."
-            }
+            throw "Release v$version is missing checksum asset '$archive.sha256'; refusing to install an unverified archive."
         }
 
         $verifiedBinary = Invoke-OpenSreStep -Name "[5/6] Extracting and verifying binary" -Operation {
