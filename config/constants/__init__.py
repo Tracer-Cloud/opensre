@@ -514,6 +514,9 @@ if TYPE_CHECKING:
         NO_ACTIVE_TURN_MESSAGE as NO_ACTIVE_TURN_MESSAGE,
     )
     from config.constants.gateway import (
+        PAIRING_CHAT_REFUSED_MESSAGE as PAIRING_CHAT_REFUSED_MESSAGE,
+    )
+    from config.constants.gateway import (
         PROMPT_CONTEXT_MAX_ITEMS as PROMPT_CONTEXT_MAX_ITEMS,
     )
     from config.constants.gateway import (

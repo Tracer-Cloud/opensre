@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import time
 from unittest.mock import patch
 
 import pytest
 
+from config.constants.gateway import PAIRING_CHAT_REFUSED_MESSAGE
 from gateway.core.middleware.identity_policy import persist_policy_if_needed
 from gateway.transports.slack.processing.security import (
+    SlackInboundDecision,
     enforce_inbound_slack_message_security,
 )
-from integrations.messaging_security import MessagingIdentityPolicy
+from integrations.messaging_security import MessagingIdentityPolicy, hash_pairing_code
 
 _SECURITY = "gateway.transports.slack.processing.security"
 
@@ -83,56 +86,73 @@ def test_help_is_not_agent_turn() -> None:
     assert "OpenSRE Slack gateway" in decision.reply_text
 
 
-def test_pair_attempt_persists_policy(mock_integration_store) -> None:
-    policy = MessagingIdentityPolicy(
-        inbound_enabled=True,
-        pairing_secret_hash="abc",
+def _pending_pairing(code: str, **fields: object) -> MessagingIdentityPolicy:
+    return MessagingIdentityPolicy(
+        pairing_secret_hash=hash_pairing_code(code),
+        pairing_created_at=time.time(),
+        **fields,  # type: ignore[arg-type]
     )
-    with (
-        patch(
-            f"{_SECURITY}.load_identity_policy",
-            return_value=(None, policy),
-        ),
-        patch(
-            f"{_SECURITY}.complete_pairing",
-            return_value=(True, "Pairing successful!"),
-        ),
-    ):
-        decision = enforce_inbound_slack_message_security(
-            user_id="U111",
-            channel_id="C222",
-            text="/pair CODE",
-            env_allowed_user_ids=[],
-        )
-    assert decision.persist_policy is True
+
+
+def test_pair_stores_only_pairing_state_never_the_env_allowlist(mock_integration_store) -> None:
+    """A /pair must not freeze SLACK_ALLOWED_USERS or a forced inbound_enabled into the store."""
+    stored = _pending_pairing("GOOD12", inbound_enabled=False)
+
+    def _pair(user_id: str, code: str) -> SlackInboundDecision:
+        with patch(f"{_SECURITY}.load_identity_policy", return_value=(None, stored)):
+            return enforce_inbound_slack_message_security(
+                user_id=user_id,
+                channel_id="C222",
+                text=f"/pair {code}",
+                env_allowed_user_ids=["U_ENV"],
+            )
+
+    failed = _pair("U666", "WRONG1")
+    assert failed.updated_policy is not None
+    assert failed.updated_policy.pairing_attempts == 1
+    assert failed.updated_policy.allowed_user_ids == []
+    assert failed.updated_policy.inbound_enabled is False
+
+    paired = _pair("U111", "GOOD12")
+    assert paired.updated_policy is not None
+    assert paired.updated_policy.allowed_user_ids == ["U111"]
+    assert paired.updated_policy.inbound_enabled is False
+    # The loaded policy itself is never mutated, and the write carries only pairing fields.
+    assert stored.allowed_user_ids == [] and stored.pairing_attempts == 0
+    persist_policy_if_needed("slack", paired)
+    saved = mock_integration_store.call_args.args[1]["credentials"]["identity_policy"]
+    assert saved["allowed_user_ids"] == ["U111"]
+    assert saved["inbound_enabled"] is False
+
+
+def test_pair_without_a_pending_code_stores_nothing(mock_integration_store) -> None:
+    decision = enforce_inbound_slack_message_security(
+        user_id="U666",
+        channel_id="C222",
+        text="/pair GUESS1",
+        env_allowed_user_ids=["U111"],
+    )
+
+    assert decision.persist_policy is False
     persist_policy_if_needed("slack", decision)
-    mock_integration_store.assert_called_once()
+    mock_integration_store.assert_not_called()
 
 
 @pytest.mark.usefixtures("mock_integration_store")
-def test_pair_under_open_workspace_keeps_stored_pairing_state() -> None:
-    stored = MessagingIdentityPolicy(
-        inbound_enabled=True,
-        require_dm_pairing=True,
-        pairing_secret_hash="abc",
-    )
-    with (
-        patch(f"{_SECURITY}.load_identity_policy", return_value=(None, stored)),
-        patch(f"{_SECURITY}.complete_pairing", return_value=(True, "Pairing successful!")) as pair,
-    ):
+def test_pairing_code_cannot_open_a_channel_outside_the_allow_list() -> None:
+    stored = _pending_pairing("GOOD12", inbound_enabled=True, allowed_chat_ids=["C_OK"])
+    with patch(f"{_SECURITY}.load_identity_policy", return_value=(None, stored)):
         decision = enforce_inbound_slack_message_security(
             user_id="U111",
-            channel_id="C222",
-            text="/pair CODE",
+            channel_id="C_OTHER",
+            text="/pair GOOD12",
             env_allowed_user_ids=[],
-            allow_open_workspace=True,
         )
 
-    # Pairing must run against the stored policy, and persisting the decision
-    # must not overwrite the store with a synthetic open-workspace policy.
-    assert pair.call_args.kwargs["policy"] is stored
-    assert decision.updated_policy is stored
-    assert decision.updated_policy.pairing_secret_hash == "abc"
+    assert decision.allowed is False
+    assert decision.reply_text == PAIRING_CHAT_REFUSED_MESSAGE
+    # Refused before the code is checked: no attempt is burned, nothing is stored.
+    assert decision.persist_policy is False
 
 
 @pytest.mark.usefixtures("mock_integration_store")

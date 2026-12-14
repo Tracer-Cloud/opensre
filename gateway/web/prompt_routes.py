@@ -2,8 +2,10 @@
 
 ``POST /v1/prompt/{id}/answer`` answers a prompt that stopped to ask; the answer runs
 as a follow-up prompt on the same session and comes back as its own record.
-``POST /v1/prompt/{id}/cancel`` cancels a queued or running prompt. When the body
-names an ``actor``, only that actor's prompt can be cancelled.
+``POST /v1/prompt/{id}/cancel`` cancels a queued or running prompt. When the request
+names an ``actor`` (the ``actor`` query parameter on ``GET``, the body field
+otherwise), only that actor's prompt can be read, answered or cancelled; another
+actor's prompt reads as unknown.
 
 A prompt continues the actor's own conversation unless ``conversation`` is ``new``
 (a separate conversation, which runs beside the actor's others) or the
@@ -83,7 +85,7 @@ def prompt_result(prompt_id: str, request: Request) -> JSONResponse:
         return auth_error
     try:
         queue = _ready_queue(request)
-        job = _known_job(queue, prompt_id)
+        job = _known_job(queue, prompt_id, actor=request.query_params.get("actor"))
     except _Refused as refused:
         return _refusal(refused)
     return JSONResponse(job.view(), status_code=HTTPStatus.OK)
@@ -95,8 +97,8 @@ async def answer_prompt(prompt_id: str, request: Request) -> JSONResponse:
         return auth_error
     try:
         queue = _ready_queue(request)
-        parent = _known_job(queue, prompt_id)
         payload = await _json_object(request)
+        parent = _known_job(queue, prompt_id, actor=payload.get("actor"))
         follow_up = _answered(queue, parent, payload)
     except _Refused as refused:
         return _refusal(refused)
@@ -110,11 +112,7 @@ async def cancel_prompt(prompt_id: str, request: Request) -> JSONResponse:
     try:
         queue = _ready_queue(request)
         payload = await _optional_json_object(request)
-        job = _known_job(queue, prompt_id)
-        actor = payload.get("actor")
-        if actor is not None and _actor(actor) != job.actor:
-            # Another user's prompt reads as unknown, so its id confirms nothing.
-            raise _Refused("unknown_prompt", HTTPStatus.NOT_FOUND)
+        job = _known_job(queue, prompt_id, actor=payload.get("actor"))
         queue.cancel(job)
     except _Refused as refused:
         return _refusal(refused)
@@ -176,9 +174,13 @@ def _ready_queue(request: Request) -> PromptQueue:
     return queue
 
 
-def _known_job(queue: PromptQueue, prompt_id: str) -> PromptJob:
+def _known_job(queue: PromptQueue, prompt_id: str, *, actor: Any) -> PromptJob:
+    """The prompt with this id, when it belongs to ``actor`` (any actor's when ``None``).
+
+    Another actor's prompt reads as unknown, so its id confirms nothing.
+    """
     job = queue.get(prompt_id)
-    if job is None:
+    if job is None or (actor is not None and _actor(actor) != job.actor):
         raise _Refused("unknown_prompt", HTTPStatus.NOT_FOUND)
     return job
 

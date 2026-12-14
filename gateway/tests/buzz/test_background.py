@@ -69,7 +69,9 @@ def test_authorized_requester_reply_resolves_the_approval(
     consumed = background._resolve_if_approval_reply(_reply(), resources, _settings())
 
     assert consumed is True
-    resolve.assert_called_once_with("approval-id-1", approved=True, decided_by=REQUESTER)
+    resolve.assert_called_once_with(
+        "approval-id-1", approved=True, decided_by=REQUESTER, chat_id=CHANNEL
+    )
     assert not _still_pending(resources)
 
 

@@ -33,10 +33,12 @@ class TelegramApprovalPrompter:
         client: TelegramBotClient,
         broker: ApprovalBroker,
         chat_id: str,
+        requester_id: str,
     ) -> None:
         self._client = client
         self._broker = broker
         self._chat_id = chat_id
+        self._requester_id = requester_id
 
     def request(
         self,
@@ -49,6 +51,7 @@ class TelegramApprovalPrompter:
         approval_id = self._broker.create(
             platform="telegram",
             chat_id=self._chat_id,
+            requester_id=self._requester_id,
         )
         body = f"🔒 Approval needed — `{tool_name}`"
         if reason.strip():
@@ -123,6 +126,7 @@ def handle_callback_query(
         approval_id,
         approved=approved,
         decided_by=event.user_id,
+        chat_id=event.chat_id,
     )
     client.answer_callback_query(
         event.callback_query_id,

@@ -172,7 +172,9 @@ def test_stop_command_requests_cancel_of_the_running_turn() -> None:
     cancel = threading.Event()
 
     with registry.track(conversation_key(stop_event), cancel):
-        handled = maybe_handle_stop_command(stop_event, active_cancels=registry, client=client)
+        handled = maybe_handle_stop_command(
+            stop_event, active_cancels=registry, client=client, env_allowed_pubkeys=["npub-1"]
+        )
 
     assert handled is True
     assert cancel.is_set()
@@ -191,7 +193,10 @@ def test_stop_without_a_running_turn_reports_nothing_to_stop() -> None:
             return {"success": True, "event_id": "e"}
 
     handled = maybe_handle_stop_command(
-        _event("/stop"), active_cancels=ActiveTurnRegistry(), client=_Client()
+        _event("/stop"),
+        active_cancels=ActiveTurnRegistry(),
+        client=_Client(),
+        env_allowed_pubkeys=["npub-1"],
     )
 
     assert handled is True
@@ -202,10 +207,32 @@ def test_a_normal_message_is_not_a_stop_command() -> None:
     from gateway.transports.buzz.background import maybe_handle_stop_command
 
     handled = maybe_handle_stop_command(
-        _event("please stop the deploy"), active_cancels=ActiveTurnRegistry(), client=_FakeClient()
+        _event("please stop the deploy"),
+        active_cancels=ActiveTurnRegistry(),
+        client=_FakeClient(),
+        env_allowed_pubkeys=["npub-1"],
     )
 
     assert handled is False
+
+
+def test_stop_from_an_unauthorized_sender_stops_nothing_and_stays_silent() -> None:
+    """A channel member outside the allowlist cannot stop an allowlisted member's turn."""
+    from gateway.transports.buzz.background import maybe_handle_stop_command
+    from gateway.transports.buzz.session_rotation import conversation_key
+
+    registry = ActiveTurnRegistry()
+    client = _FakeClient()
+    running = threading.Event()
+    registry.register(conversation_key(_event()), running)
+
+    handled = maybe_handle_stop_command(
+        _event("/stop"), active_cancels=registry, client=client, env_allowed_pubkeys=["npub-2"]
+    )
+
+    assert handled is True
+    assert not running.is_set()
+    assert client.sent == []
 
 
 def test_stop_in_the_same_batch_finds_the_dispatched_but_unstarted_turn() -> None:
@@ -222,7 +249,9 @@ def test_stop_in_the_same_batch_finds_the_dispatched_but_unstarted_turn() -> Non
     registry.register(conversation_key(message), accepted_cancel)
 
     # Act — a /stop from the same poll batch is checked immediately
-    handled = maybe_handle_stop_command(_event("/stop"), active_cancels=registry, client=client)
+    handled = maybe_handle_stop_command(
+        _event("/stop"), active_cancels=registry, client=client, env_allowed_pubkeys=["npub-1"]
+    )
 
     # Assert — the accepted turn is cancelled; no "nothing to stop" reply
     assert handled is True

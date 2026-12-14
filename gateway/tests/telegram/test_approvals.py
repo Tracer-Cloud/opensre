@@ -98,7 +98,7 @@ def _approval_id_from_markup(markup: dict[str, Any]) -> str:
 
 
 def _prompter(client: _FakeClient, broker: ApprovalBroker) -> TelegramApprovalPrompter:
-    return TelegramApprovalPrompter(client=client, broker=broker, chat_id="42")
+    return TelegramApprovalPrompter(client=client, broker=broker, chat_id="42", requester_id="42")
 
 
 def _click_on_post(

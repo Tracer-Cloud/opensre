@@ -43,6 +43,20 @@ class _PendingApproval:
     decided_by: str = ""
     platform: str = ""
     chat_id: str = ""
+    requester_id: str = ""
+
+    def refuses(self, *, approved: bool, decided_by: str, chat_id: str | None) -> bool:
+        """Whether a decision must not count for this approval.
+
+        An empty ``decided_by`` is the gateway's own denial (shutdown) and may
+        only deny. A member's decision counts only from the requester, in the
+        chat the prompt was posted in, when the approval is bound to them.
+        """
+        if not decided_by:
+            return approved
+        if self.requester_id and decided_by != self.requester_id:
+            return True
+        return bool(self.chat_id) and chat_id != self.chat_id
 
 
 class ApprovalBroker:
@@ -58,16 +72,20 @@ class ApprovalBroker:
         *,
         platform: str | None = None,
         chat_id: str | None = None,
+        requester_id: str | None = None,
     ) -> str:
+        """Register a pending approval bound to the requester and the chat it is asked in."""
         approval_id = uuid.uuid4().hex
         with self._lock:
             self._pending[approval_id] = _PendingApproval(
                 platform=platform or "",
                 chat_id=chat_id or "",
+                requester_id=requester_id or "",
             )
         audit_security_action(
             action="approval.create",
             platform=platform,
+            actor_id=requester_id,
             chat_id=chat_id,
             resource_type="approval",
             resource_id=approval_id,
@@ -75,27 +93,41 @@ class ApprovalBroker:
         )
         return approval_id
 
-    def resolve(self, approval_id: str, *, approved: bool, decided_by: str) -> bool:
-        """Deliver a click decision; False when unknown/expired/already decided."""
+    def resolve(
+        self,
+        approval_id: str,
+        *,
+        approved: bool,
+        decided_by: str,
+        chat_id: str | None = None,
+    ) -> bool:
+        """Deliver a decision made in ``chat_id``.
+
+        False when the approval is unknown, expired or already decided, or when
+        the decision comes from someone other than the requester or from
+        another chat; a refused decision leaves the approval pending.
+        """
         with self._lock:
             pending = self._pending.get(approval_id)
             if pending is None or pending.event.is_set():
                 return False
-            pending.approved = approved
-            pending.decided_by = decided_by
-            pending.event.set()
+            refused = pending.refuses(approved=approved, decided_by=decided_by, chat_id=chat_id)
+            if not refused:
+                pending.approved = approved
+                pending.decided_by = decided_by
+                pending.event.set()
             platform = pending.platform
-            chat_id = pending.chat_id
+            bound_chat_id = pending.chat_id
         audit_security_action(
-            action="approval.resolve",
+            action="approval.refuse" if refused else "approval.resolve",
             platform=platform or None,
-            chat_id=chat_id or None,
+            chat_id=(chat_id if refused else bound_chat_id) or None,
             actor_id=decided_by,
             resource_type="approval",
             resource_id=approval_id,
-            outcome="approved" if approved else "denied",
+            outcome="refused" if refused else "approved" if approved else "denied",
         )
-        return True
+        return not refused
 
     def wait(self, approval_id: str, *, timeout: float) -> tuple[bool, str]:
         """Block for a decision; expiry counts as deny. Returns (approved, decided_by)."""

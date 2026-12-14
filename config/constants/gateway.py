@@ -49,6 +49,7 @@ NEW_SESSION_MESSAGE = "Started a new session."
 #: Inbound-decision reply sentinel: rotate the session instead of replying.
 ROTATE_SESSION = "__ROTATE_SESSION__"
 NO_ACTIVE_TURN_MESSAGE = "Nothing running to stop."
+PAIRING_CHAT_REFUSED_MESSAGE = "Pairing is not available in this chat."
 TURN_ERROR_MESSAGE = "Something went wrong on that request."
 TURN_TIMEOUT_MESSAGE = "This is taking longer than expected. Please try again."
 UNAUTHORIZED_MESSAGE = "You're not authorized to use this bot. Ask an admin to add you."
@@ -134,6 +135,7 @@ __all__ = [
     "WEBAPP_KNOWLEDGE_CHANGE_CHECK_SECONDS",
     "KNOWLEDGE_THREAD_JOIN_TIMEOUT_SECONDS",
     "NO_ACTIVE_TURN_MESSAGE",
+    "PAIRING_CHAT_REFUSED_MESSAGE",
     "PROMPT_CONTEXT_MAX_ITEMS",
     "PROMPT_CONTEXT_VALUE_MAX_CHARS",
     "PROMPT_CONVERSATION_NEW",

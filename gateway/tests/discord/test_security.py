@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
 
+from config.constants.gateway import PAIRING_CHAT_REFUSED_MESSAGE
 from gateway.transports.discord.security import enforce_inbound_discord_message_security
+from integrations.messaging_security import MessagingIdentityPolicy, hash_pairing_code
 
 _SECURITY = "gateway.transports.discord.security"
 
@@ -91,3 +94,22 @@ def test_open_guild_dm_still_allows_allowlisted_user() -> None:
         is_guild_message=False,
     )
     assert decision.allowed is True
+
+
+def test_pairing_code_cannot_open_a_channel_outside_the_allow_list() -> None:
+    stored = MessagingIdentityPolicy(
+        inbound_enabled=True,
+        allowed_chat_ids=["222"],
+        pairing_secret_hash=hash_pairing_code("GOOD12"),
+        pairing_created_at=time.time(),
+    )
+    with patch(f"{_SECURITY}.load_identity_policy", return_value=(None, stored)):
+        decision = enforce_inbound_discord_message_security(
+            user_id="111",
+            channel_id="999",
+            text="/pair GOOD12",
+            env_allowed_user_ids=[],
+        )
+
+    assert decision.reply_text == PAIRING_CHAT_REFUSED_MESSAGE
+    assert decision.persist_policy is False

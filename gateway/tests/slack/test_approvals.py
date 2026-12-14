@@ -67,16 +67,21 @@ def _approval_id_from_blocks(blocks: list[dict[str, Any]]) -> str:
     return str(actions["elements"][0]["value"])
 
 
-def _click_payload(approval_id: str, *, user: str, action_id: str) -> dict[str, Any]:
+def _click_payload(
+    approval_id: str, *, user: str, action_id: str, channel: str = "C1"
+) -> dict[str, Any]:
     return {
         "type": "block_actions",
         "user": {"id": user},
+        "channel": {"id": channel},
         "actions": [{"action_id": action_id, "value": approval_id}],
     }
 
 
 def _prompter(client: _FakeMessagingClient, broker: ApprovalBroker) -> ThreadApprovalPrompter:
-    return ThreadApprovalPrompter(client=client, broker=broker, channel_id="C1", thread_ts="1700.1")
+    return ThreadApprovalPrompter(
+        client=client, broker=broker, channel_id="C1", thread_ts="1700.1", requester_id="U1"
+    )
 
 
 def _click_later(broker: ApprovalBroker, client: _FakeMessagingClient, *, action_id: str) -> None:
@@ -198,3 +203,23 @@ def test_non_block_actions_payloads_are_ignored() -> None:
         )
         is False
     )
+
+
+def test_only_the_requester_in_the_prompt_channel_can_decide() -> None:
+    """Another allowlisted member, or a click relayed from another channel, decides nothing."""
+    broker = ApprovalBroker()
+    approval_id = broker.create(platform="slack", chat_id="C1", requester_id="U1")
+
+    def _click(user: str, channel: str) -> bool:
+        return handle_block_actions_payload(
+            _click_payload(approval_id, user=user, action_id=APPROVE_ACTION_ID, channel=channel),
+            broker=broker,
+            allowed_user_ids=["U1", "U2"],
+            allow_open_workspace=False,
+        )
+
+    assert _click("U2", "C1") is False
+    assert _click("U1", "C_OTHER") is False
+    # Refused clicks leave the request pending for the requester.
+    assert _click("U1", "C1") is True
+    assert broker.wait(approval_id, timeout=0) == (True, "U1")

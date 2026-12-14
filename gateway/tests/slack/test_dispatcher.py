@@ -22,6 +22,7 @@ from gateway.transports.slack.client import SlackWebApiClient
 from gateway.transports.slack.processing.dispatcher import SlackTurnDispatcher
 from gateway.transports.slack.processing.events import SlackInboundMessage
 from gateway.transports.slack.processing.principal import slack_scope
+from gateway.transports.slack.processing.stop_requests import SlackStopRequest
 from gateway.transports.slack.settings import SlackGatewaySettings
 from infrastructure.turn_host.status_messages import user_facing_error_message
 
@@ -779,3 +780,49 @@ def test_a_turn_whose_reply_cannot_be_delivered_never_runs() -> None:
     assert turns == []
     assert resolver.calls == []
     assert web.posts == []
+
+
+def test_stop_needs_an_authorized_sender_and_unaddressed_stops_stay_silent() -> None:
+    """Only a sender a turn would admit can stop it; thread chatter never draws a reply."""
+    messaging = _FakeMessagingClient()
+    dispatcher = _dispatcher(
+        settings=_settings(["U1"]),
+        messaging=messaging,
+        resolver=_FakeSessionResolver(),
+        handler=lambda *_args: None,
+    )
+    running = threading.Event()
+    key = _inbound().conversation_key
+    dispatcher._active_cancels.register(key, running)
+    intruder = SlackInboundMessage(
+        team_id="T1",
+        user_id="U_INTRUDER",
+        channel_id="C1",
+        ts="100.2",
+        thread_ts="100.1",
+        text="stop",
+    )
+
+    dispatcher.dispatch(intruder)
+    dispatcher.stop(
+        SlackStopRequest(team_id="T1", user_id="U_INTRUDER", channel_id="C1", message_ts="100.1")
+    )
+    assert not running.is_set()
+
+    dispatcher._active_cancels.unregister(key, running)
+    dispatcher.dispatch(
+        SlackInboundMessage(
+            team_id="T1",
+            user_id="U1",
+            channel_id="C1",
+            ts="100.3",
+            thread_ts="100.1",
+            text="cancel the meeting",
+            addressed=False,
+        )
+    )
+    assert messaging.posts == []
+
+    dispatcher._active_cancels.register(key, running)
+    dispatcher.dispatch(_inbound(text="stop", ts="100.4"))
+    assert running.is_set()

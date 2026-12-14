@@ -14,7 +14,10 @@ from gateway.core.middleware.approvals import ApprovalBroker
 from gateway.core.process.polling_thread import PollingBackground, start_polling_background
 from gateway.core.storage import SessionResolver
 from gateway.transports.buzz.inbound_handler import handle_polled_inbound_buzz_message
-from gateway.transports.buzz.inbound_security import is_pubkey_authorized
+from gateway.transports.buzz.inbound_security import (
+    enforce_inbound_buzz_message_security,
+    is_pubkey_authorized,
+)
 from gateway.transports.buzz.pending_approvals import PendingApprovals
 from gateway.transports.buzz.poller.poller import BuzzFeedPoller
 from gateway.transports.buzz.runtime import (
@@ -108,7 +111,10 @@ async def _poll_buzz_until_stopped(
                     poller.acknowledge(event)
                     continue
                 if maybe_handle_stop_command(
-                    event, active_cancels=resources.active_cancels, client=resources.client
+                    event,
+                    active_cancels=resources.active_cancels,
+                    client=resources.client,
+                    env_allowed_pubkeys=settings.allowed_pubkeys,
                 ):
                     poller.acknowledge(event)
                     continue
@@ -198,14 +204,30 @@ def maybe_handle_stop_command(
     *,
     active_cancels: ActiveTurnRegistry,
     client: BuzzClient,
+    env_allowed_pubkeys: list[str],
 ) -> bool:
     """Handle a `/stop` without starting a turn. Returns whether it was one.
 
     A stop for a conversation with no running turn still consumes the message
     — starting a turn for it would answer a cancellation with an agent reply.
+    Only a sender a normal turn would authorize may stop one; anyone else's
+    stop is consumed silently.
     """
     if not is_stop_command(event.content):
         return False
+    decision = enforce_inbound_buzz_message_security(
+        pubkey=event.pubkey,
+        channel_id=event.channel_id,
+        text=event.content,
+        env_allowed_pubkeys=env_allowed_pubkeys,
+    )
+    if not decision.allowed:
+        logger.info(
+            "[buzz-gateway] stop from unauthorized pubkey=%s channel=%s ignored",
+            event.pubkey,
+            event.channel_id,
+        )
+        return True
     if not active_cancels.request_stop(conversation_key(event)):
         client.send_message(channel=event.channel_id, content=NO_ACTIVE_TURN_MESSAGE)
     return True
@@ -333,7 +355,9 @@ def _resolve_if_approval_reply(
         )
         return True
 
-    resources.approvals.resolve(approval_id, approved=approved, decided_by=event.pubkey)
+    resources.approvals.resolve(
+        approval_id, approved=approved, decided_by=event.pubkey, chat_id=event.channel_id
+    )
     return True
 
 

@@ -40,7 +40,7 @@ def test_approval_broker_writes_create_and_resolve(tmp_path: Path, monkeypatch: 
 
     broker = ApprovalBroker()
     approval_id = broker.create(platform="slack", chat_id="C123")
-    assert broker.resolve(approval_id, approved=True, decided_by="U123") is True
+    assert broker.resolve(approval_id, approved=True, decided_by="U123", chat_id="C123") is True
 
     records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     actions = [r["action"] for r in records]

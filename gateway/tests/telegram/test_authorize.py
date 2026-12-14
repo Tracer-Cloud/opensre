@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from unittest.mock import patch
 
 import pytest
@@ -8,7 +9,7 @@ from gateway.core.middleware.identity_policy import persist_policy_if_needed
 from gateway.transports.telegram.inbound_security import (
     enforce_inbound_telegram_message_security,
 )
-from integrations.messaging_security import MessagingIdentityPolicy
+from integrations.messaging_security import MessagingIdentityPolicy, hash_pairing_code
 
 _SECURITY = "gateway.transports.telegram.inbound_security"
 
@@ -49,22 +50,14 @@ def test_unauthorized_user_gets_reason() -> None:
 def test_pair_attempt_persists_policy(mock_integration_store: pytest.MonkeyPatch) -> None:
     policy = MessagingIdentityPolicy(
         inbound_enabled=True,
-        pairing_secret_hash="abc",
+        pairing_secret_hash=hash_pairing_code("CODE12"),
+        pairing_created_at=time.time(),
     )
-    with (
-        patch(
-            f"{_SECURITY}.load_identity_policy",
-            return_value=(None, policy),
-        ),
-        patch(
-            f"{_SECURITY}.complete_pairing",
-            return_value=(True, "Pairing successful!"),
-        ),
-    ):
+    with patch(f"{_SECURITY}.load_identity_policy", return_value=(None, policy)):
         decision = enforce_inbound_telegram_message_security(
             user_id="42",
             chat_id="42",
-            text="/pair CODE",
+            text="/pair CODE12",
             env_allowed_user_ids=[],
         )
     assert decision.persist_policy is True
@@ -151,7 +144,7 @@ def test_pairing_code_cannot_open_a_chat_outside_the_allow_list() -> None:
     )
     with (
         patch(f"{_SECURITY}.load_identity_policy", return_value=(None, policy)),
-        patch(f"{_SECURITY}.complete_pairing") as pair,
+        patch("gateway.core.middleware.identity_policy.complete_pairing") as pair,
     ):
         decision = enforce_inbound_telegram_message_security(
             user_id="42", chat_id="42", text="/pair CODE", env_allowed_user_ids=[]
