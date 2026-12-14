@@ -319,7 +319,10 @@ class HelmGetReleaseValuesTool(BaseTool):
     source = "helm"
     side_effect_level = SideEffectLevel.READ_ONLY
     concurrency_safe = True
-    description = "Fetch Helm values for a release as JSON. May include secrets — handle carefully."
+    description = (
+        "Fetch Helm values for a release as JSON. Values under credential-like keys "
+        "(password, token, secret, …) are redacted; the keys stay."
+    )
     use_cases = [
         "Confirming image tags, replica counts, or feature flags shipped with a chart revision",
         "Comparing effective values against manifest during a misconfiguration investigation",
@@ -414,7 +417,8 @@ class HelmGetReleaseManifestTool(BaseTool):
     side_effect_level = SideEffectLevel.READ_ONLY
     concurrency_safe = True
     description = (
-        "Fetch the rendered Kubernetes manifest YAML for a Helm release (truncated if huge)."
+        "Fetch the rendered Kubernetes manifest YAML for a Helm release (truncated if huge). "
+        "Secret data and container env values are redacted; their keys and names stay."
     )
     use_cases = [
         "Inspecting live rendered resources for a chart after an upgrade incident",

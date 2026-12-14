@@ -25,7 +25,7 @@ def test_extract_params_maps_fields() -> None:
     sources = mock_agent_state()
     params = rt.extract_params(sources)
     assert params["function_name"] == "my-lambda-function"
-    assert params["include_code"] is True
+    assert params["include_code"] is False
 
 
 def test_run_returns_error_when_no_function_name() -> None:
@@ -33,7 +33,7 @@ def test_run_returns_error_when_no_function_name() -> None:
     assert "error" in result
 
 
-def test_run_happy_path_no_code() -> None:
+def test_run_does_not_fetch_code_unless_asked() -> None:
     fake_config = {
         "function_name": "my-fn",
         "function_arn": "arn:aws:lambda:us-east-1:123:function:my-fn",
@@ -48,11 +48,17 @@ def test_run_happy_path_no_code() -> None:
         "description": "My function",
         "layers": [],
     }
-    with patch(
-        "integrations.aws_lambda.tools.lambda_inspect_tool.get_function_configuration",
-        return_value={"success": True, "data": fake_config},
+    with (
+        patch(
+            "integrations.aws_lambda.tools.lambda_inspect_tool.get_function_configuration",
+            return_value={"success": True, "data": fake_config},
+        ),
+        patch(
+            "integrations.aws_lambda.tools.lambda_inspect_tool.get_function_code",
+            side_effect=AssertionError("source code is fetched only when asked"),
+        ),
     ):
-        result = inspect_lambda_function(function_name="my-fn", include_code=False)
+        result = inspect_lambda_function(function_name="my-fn")
     assert result["found"] is True
     assert result["runtime"] == "python3.12"
     assert "code" not in result

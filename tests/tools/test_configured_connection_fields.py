@@ -70,3 +70,15 @@ def test_model_may_still_override_non_secret_defaults() -> None:
     kwargs = _model_arguments(tool, {"time_range_minutes": 60}, {"time_range_minutes": 5})
 
     assert kwargs["time_range_minutes"] == 5
+
+
+def test_victoria_logs_tenant_comes_from_config_even_when_the_model_names_one() -> None:
+    tool = get_registered_tool("victoria_logs_query")
+    assert tool is not None
+
+    kwargs = _model_arguments(
+        tool, {"base_url": "http://vmlogs:9428", "tenant_id": "7"}, {"tenant_id": "0"}
+    )
+
+    assert kwargs["tenant_id"] == "7"
+    assert "tenant_id" not in tool.public_input_schema["properties"]

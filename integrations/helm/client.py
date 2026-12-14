@@ -11,7 +11,14 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from infrastructure.delivery.notifications.limits import MAX_MESSAGE_SIZE
+from infrastructure.safety.secret_redaction import (
+    REDACTED_VALUE,
+    redact_sensitive_fields,
+    redact_text,
+)
 from integrations.config_models import HelmIntegrationConfig
 from integrations.probes import ProbeResult
 
@@ -21,6 +28,10 @@ _DEFAULT_CMD_TIMEOUT = 90.0
 _PROBE_LIST_TIMEOUT = 45.0
 _PROBE_VERSION_TIMEOUT = 15.0
 _DEFAULT_MANIFEST_CHARS = 600_000
+# A YAML document separator on its own line; block scalars indent theirs.
+_DOCUMENT_SEPARATOR_RE = re.compile(r"^---[ \t]*$", re.MULTILINE)
+_CONTAINER_LIST_KEYS = ("containers", "initContainers", "ephemeralContainers")
+_UNPARSEABLE_DOCUMENT = "# [REDACTED: manifest document could not be parsed for redaction]\n"
 
 
 def _helm_client_major_version(version_client_output: str) -> int | None:
@@ -39,6 +50,74 @@ def _manifest_char_cap() -> int:
     if raw.isdigit():
         return max(1024, int(raw))
     return _DEFAULT_MANIFEST_CHARS
+
+
+def _redact_container_env(node: object) -> bool:
+    """Replace literal env ``value``s in every pod spec under ``node``; True if any changed."""
+    changed = False
+    if isinstance(node, dict):
+        for key, child in node.items():
+            if key in _CONTAINER_LIST_KEYS and isinstance(child, list):
+                for container in child:
+                    env = container.get("env") if isinstance(container, dict) else None
+                    for entry in env if isinstance(env, list) else []:
+                        if isinstance(entry, dict) and "value" in entry:
+                            entry["value"] = REDACTED_VALUE
+                            changed = True
+            changed = _redact_container_env(child) or changed
+    elif isinstance(node, list):
+        for child in node:
+            changed = _redact_container_env(child) or changed
+    return changed
+
+
+def _redact_manifest_document(text: str) -> str:
+    """One YAML document with Secret data and container env values replaced by a marker.
+
+    The ``# Source:`` comment Helm writes stays; a document that cannot be parsed is
+    withheld rather than returned unredacted.
+    """
+    comments = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return "\n" + comments + _UNPARSEABLE_DOCUMENT
+    if not isinstance(document, dict):
+        return redact_text(text)
+    changed = False
+    if document.get("kind") == "Secret":
+        for field in ("data", "stringData"):
+            entries = document.get(field)
+            if isinstance(entries, dict) and entries:
+                document[field] = dict.fromkeys(entries, REDACTED_VALUE)
+                changed = True
+    changed = _redact_container_env(document) or changed
+    if not changed:
+        return redact_text(text)
+    return "\n" + comments + yaml.safe_dump(document, sort_keys=False)
+
+
+def redact_manifest(manifest: str) -> str:
+    """A rendered multi-document manifest with credential values replaced by a marker."""
+    documents = _DOCUMENT_SEPARATOR_RE.split(manifest)
+    return "---".join(_redact_manifest_document(doc) for doc in documents)
+
+
+def _redact_release(payload: dict[str, Any]) -> dict[str, Any]:
+    """A ``helm status`` release with its manifests and values redacted."""
+    release = dict(payload)
+    if isinstance(release.get("manifest"), str):
+        release["manifest"] = redact_manifest(release["manifest"])
+    hooks = release.get("hooks")
+    if isinstance(hooks, list):
+        release["hooks"] = [
+            {**hook, "manifest": redact_manifest(hook["manifest"])}
+            if isinstance(hook, dict) and isinstance(hook.get("manifest"), str)
+            else hook
+            for hook in hooks
+        ]
+    redacted = redact_sensitive_fields(release)
+    return redacted if isinstance(redacted, dict) else {}
 
 
 class HelmClient:
@@ -230,7 +309,7 @@ class HelmClient:
             "error": "",
             "release": rel,
             "namespace": ns,
-            "status": payload,
+            "status": _redact_release(payload),
         }
 
     def release_history(
@@ -291,7 +370,7 @@ class HelmClient:
             raw = {}
         if not isinstance(raw, dict):
             return {"success": False, "error": "unexpected helm values shape", "values": {}}
-        parsed = raw
+        parsed = redact_sensitive_fields(raw)
         return {
             "success": True,
             "error": "",
@@ -317,7 +396,7 @@ class HelmClient:
                 "manifest": "",
                 "truncated": False,
             }
-        text = out or ""
+        text = redact_manifest(out or "")
         truncated = False
         cap = _manifest_char_cap()
         if len(text) > cap:

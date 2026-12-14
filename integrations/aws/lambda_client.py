@@ -14,6 +14,9 @@ from integrations.aws.env import make_boto3_client, require_aws_credentials
 
 logger = logging.getLogger(__name__)
 
+#: Stands in for every environment variable value; names stay visible.
+REDACTED_ENV_VALUE = "[REDACTED]"
+
 try:
     from botocore.exceptions import ClientError
 except ImportError:
@@ -49,6 +52,7 @@ def get_function_configuration(function_name: str) -> dict[str, Any]:
 
     try:
         response = client.get_function_configuration(FunctionName=function_name)
+        variables = (response.get("Environment") or {}).get("Variables") or {}
 
         return {
             "success": True,
@@ -62,7 +66,7 @@ def get_function_configuration(function_name: str) -> dict[str, Any]:
                 "memory_size": response.get("MemorySize"),
                 "last_modified": response.get("LastModified"),
                 "role": response.get("Role"),
-                "environment": response.get("Environment", {}).get("Variables", {}),
+                "environment": dict.fromkeys(variables, REDACTED_ENV_VALUE),
                 "description": response.get("Description"),
                 "version": response.get("Version"),
                 "state": response.get("State"),

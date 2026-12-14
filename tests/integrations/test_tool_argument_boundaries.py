@@ -18,6 +18,8 @@ import pytest
 
 from config.constants.tool_params import config_only_params
 from integrations import azure_sql
+from integrations.honeycomb.client import HoneycombClient
+from integrations.honeycomb.config import HoneycombIntegrationConfig
 from integrations.kafka import KafkaConfig, get_topic_health
 from integrations.mongodb_atlas import MongoDBAtlasConfig
 from integrations.openobserve.tools.openobserve_logs_tool import query_openobserve_logs
@@ -74,6 +76,33 @@ def test_an_openobserve_organization_is_one_path_segment(
     )
 
     assert result["available"] is False
+
+
+@pytest.mark.parametrize(
+    ("dataset", "sent_path"),
+    [
+        ("../markers/__all__", "/1/queries/..%2Fmarkers%2F__all__"),
+        ("..", None),
+        ("__all__", "/1/queries/__all__"),
+    ],
+)
+def test_a_honeycomb_dataset_is_one_path_segment(dataset: str, sent_path: str | None) -> None:
+    """httpx collapses ``..``, so an unquoted dataset used to post to another endpoint."""
+    sent: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.raw_path.decode())
+        return httpx.Response(HTTPStatus.OK, json={"id": "q1"})
+
+    client = HoneycombClient(HoneycombIntegrationConfig(api_key="k", dataset=dataset))
+    client._client = httpx.Client(
+        base_url="https://api.honeycomb.io", transport=httpx.MockTransport(_handler)
+    )
+
+    result = client.create_query({"calculations": [{"op": "COUNT"}]})
+
+    assert sent == ([sent_path] if sent_path else [])
+    assert result["success"] is bool(sent_path)
 
 
 def test_an_atlas_project_id_is_one_path_segment() -> None:

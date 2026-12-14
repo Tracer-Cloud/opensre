@@ -18,6 +18,7 @@ from urllib.parse import quote
 import httpx
 
 from infrastructure.observability.errors.service import capture_service_error
+from infrastructure.safety.secret_redaction import SENSITIVE_FIELD_RE
 from integrations._validation_helpers import report_validation_failure
 from integrations.config_models import ArgoCDIntegrationConfig
 from integrations.probes import ProbeResult
@@ -38,10 +39,6 @@ _GENERIC_SECRET_VALUE_RE = re.compile(
     r"|AKIA[0-9A-Z]{16}"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
-)
-_SENSITIVE_FIELD_RE = re.compile(
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|auth|private[_-]?key|"
-    r"client[_-]?secret|connection[_-]?string|credential)"
 )
 
 
@@ -465,7 +462,7 @@ def _json_state_lines(value: Any) -> list[str]:
 def _json_contains_sensitive_data(value: Any) -> bool:
     if isinstance(value, dict):
         for key, nested in value.items():
-            if _SENSITIVE_FIELD_RE.search(str(key)):
+            if SENSITIVE_FIELD_RE.search(str(key)):
                 return True
             if _json_contains_sensitive_data(nested):
                 return True

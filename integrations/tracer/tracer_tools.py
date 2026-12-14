@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from infrastructure.text.url_validation import safe_path_segment
 from integrations.tracer.tracer_client_base import TracerClientBase
 
 
@@ -22,7 +23,9 @@ class TracerToolsMixin(TracerClientBase):
 
     def get_run_tasks(self, run_id: str) -> TracerTaskResult:
         """Get tasks from /api/tools endpoint."""
-        data = self._get(f"/api/tools/{run_id}", {"orgId": self.org_id})
+        data = self._get(
+            f"/api/tools/{safe_path_segment(run_id, label='run_id')}", {"orgId": self.org_id}
+        )
 
         if not data.get("success") or not data.get("data"):
             return TracerTaskResult(found=False)
@@ -60,5 +63,5 @@ class TracerToolsMixin(TracerClientBase):
     def get_tools(self, trace_id: str) -> dict:
         """Fetch tools for a trace from /api/tools/[traceId]."""
         params: dict[str, str] = {}
-        data = self._get(f"/api/tools/{trace_id}", params)
+        data = self._get(f"/api/tools/{safe_path_segment(trace_id, label='trace_id')}", params)
         return data

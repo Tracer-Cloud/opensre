@@ -9,7 +9,7 @@ from integrations.aws_lambda.availability import lambda_available, lambda_name
 
 
 def _extract_inspect_lambda_params(sources: dict[str, dict]) -> dict:
-    return {"function_name": lambda_name(sources), "include_code": True}
+    return {"function_name": lambda_name(sources), "include_code": False}
 
 
 @tool(
@@ -18,9 +18,13 @@ def _extract_inspect_lambda_params(sources: dict[str, dict]) -> dict:
     source="cloudwatch",
     side_effect_level=SideEffectLevel.READ_ONLY,
     concurrency_safe=True,
-    description="Inspect a Lambda function's configuration and optionally its code.",
+    description=(
+        "Inspect a Lambda function's configuration (environment variable names only; "
+        "values are redacted). The deployment package's source code is fetched only when "
+        "include_code is explicitly set to true."
+    ),
     use_cases=[
-        "Understanding function configuration (timeout, memory, env vars)",
+        "Understanding function configuration (timeout, memory, env var names)",
         "Reviewing function code for data transformation logic",
         "Identifying environment-related issues",
         "Finding integration points with other services",
@@ -30,14 +34,18 @@ def _extract_inspect_lambda_params(sources: dict[str, dict]) -> dict:
         "type": "object",
         "properties": {
             "function_name": {"type": "string"},
-            "include_code": {"type": "boolean", "default": True},
+            "include_code": {
+                "type": "boolean",
+                "default": False,
+                "description": "Fetch the function's source files. Only when explicitly asked.",
+            },
         },
         "required": ["function_name"],
     },
     is_available=lambda_available,
     extract_params=_extract_inspect_lambda_params,
 )
-def inspect_lambda_function(function_name: str, include_code: bool = True) -> dict:
+def inspect_lambda_function(function_name: str, include_code: bool = False) -> dict:
     """Inspect a Lambda function's configuration and optionally its code."""
     if not function_name:
         return {"error": "function_name is required"}

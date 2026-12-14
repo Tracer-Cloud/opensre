@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import secrets
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from config.constants.tool_params import config_only_params
 from integrations.config_models import HelmIntegrationConfig
 from integrations.helm.client import HelmClient, _helm_client_major_version
+from integrations.helm.tools import helm_get_release_manifest
 
 _HELM_V3_VERSION_STDOUT = (
     'Client: version.BuildInfo{Version:"v3.14.0", GitCommit:"abc", GoVersion:"go1.22"}\n'
@@ -253,3 +257,52 @@ def test_helm_get_manifest_truncates_using_helm_manifest_max_chars_env(
     assert out["success"] is True
     assert len(out["manifest"]) == 5000
     assert out["truncated"] is True
+
+
+def test_helm_values_manifest_and_status_never_return_secret_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Secret data, env values and credential-named chart values are replaced; keys stay."""
+    secret = secrets.token_hex(12)
+    manifest = (
+        "---\n# Source: app/templates/secret.yaml\n"
+        f"apiVersion: v1\nkind: Secret\nmetadata:\n  name: app\ndata:\n  DB_PASSWORD: {secret}\n"
+        f"stringData:\n  token: {secret}\n"
+        "---\n# Source: app/templates/deploy.yaml\n"
+        "apiVersion: apps/v1\nkind: Deployment\nspec:\n  template:\n    spec:\n"
+        f"      containers:\n      - name: app\n        env:\n        - name: DSN\n"
+        f"          value: {secret}\n"
+    )
+    values = {
+        "auth": {"enabled": True, "password": secret},
+        "extraEnv": [{"name": "API_TOKEN", "value": secret}],
+    }
+    outputs = {
+        "manifest": manifest,
+        "values": json.dumps(values),
+        "status": json.dumps({"name": "app", "config": values, "manifest": manifest}),
+    }
+    monkeypatch.setattr("integrations.helm.client.shutil.which", lambda _name: "/bin/helm")
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> SimpleNamespace:
+        key = "status" if "status" in cmd else cmd[cmd.index("get") + 1]
+        return SimpleNamespace(returncode=0, stdout=outputs[key], stderr="")
+
+    monkeypatch.setattr("integrations.helm.client.subprocess.run", fake_run)
+    client = _client()
+
+    results = [
+        client.get_manifest("app", "ns"),
+        client.get_values("app", "ns"),
+        client.release_status("app", "ns"),
+    ]
+
+    for result in results:
+        assert result["success"] is True
+        assert secret not in json.dumps(result)
+    assert "DB_PASSWORD: '[REDACTED]'" in results[0]["manifest"]
+    assert "name: DSN" in results[0]["manifest"]
+    assert results[1]["values"]["auth"] == {"enabled": True, "password": "[REDACTED]"}
+    assert "kube_context" in config_only_params(
+        helm_get_release_manifest.name, tuple(helm_get_release_manifest.injected_params)
+    )

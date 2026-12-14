@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from infrastructure.observability.errors.service import capture_service_error
+from infrastructure.text.url_validation import safe_path_segment
 from integrations.config_models import PagerDutyIntegrationConfig
 from integrations.probes import ProbeResult
 
@@ -148,7 +149,7 @@ class PagerDutyClient:
     def get_incident(self, incident_id: str) -> dict[str, Any]:
         """Fetch full details for a specific PagerDuty incident."""
         try:
-            resp = self._get_client().get(f"/incidents/{incident_id}")
+            resp = self._get_client().get(f"/incidents/{_object_id(incident_id, 'incident ID')}")
             resp.raise_for_status()
             data = resp.json().get("incident", {})
 
@@ -208,7 +209,9 @@ class PagerDutyClient:
         params: dict[str, Any] = {"limit": min(limit, 100)}
 
         try:
-            resp = self._get_client().get(f"/incidents/{incident_id}/log_entries", params=params)
+            resp = self._get_client().get(
+                f"/incidents/{_object_id(incident_id, 'incident ID')}/log_entries", params=params
+            )
             resp.raise_for_status()
             data = resp.json()
 
@@ -370,7 +373,9 @@ class PagerDutyClient:
         }
 
         try:
-            resp = self._get_client().get(f"/services/{service_id}", params=params)
+            resp = self._get_client().get(
+                f"/services/{_object_id(service_id, 'service ID')}", params=params
+            )
             resp.raise_for_status()
             data = resp.json().get("service", {})
 
@@ -422,6 +427,11 @@ class PagerDutyClient:
 # ------------------------------------------------------------------
 # Helpers
 # ------------------------------------------------------------------
+
+
+def _object_id(value: str, label: str) -> str:
+    """``value`` quoted as one path segment; raises ``ValueError`` for empty, ``.`` or ``..``."""
+    return safe_path_segment(value, label=f"PagerDuty {label}")
 
 
 def _extract_ref(obj: dict[str, Any] | None) -> dict[str, str]:

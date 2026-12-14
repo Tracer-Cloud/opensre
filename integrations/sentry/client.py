@@ -9,6 +9,8 @@ from typing import Any, Protocol
 import httpx
 from httpx import HTTPStatusError
 
+from infrastructure.text.url_validation import safe_path_segment
+
 
 class _SentryRequestConfig(Protocol):
     """Connection settings required by the Sentry HTTP transport."""
@@ -86,7 +88,8 @@ def list_sentry_issues(
     params_by_candidate: Iterable[list[tuple[str, str | int | float | bool | None]]],
 ) -> list[dict[str, Any]]:
     """List Sentry issues, retrying alternate query candidates after bad requests."""
-    path = f"/api/0/organizations/{config.organization_slug}/issues/"
+    org = safe_path_segment(config.organization_slug, label="Sentry organization slug")
+    path = f"/api/0/organizations/{org}/issues/"
     last_error: HTTPStatusError | None = None
     for params in params_by_candidate:
         try:
@@ -102,6 +105,13 @@ def list_sentry_issues(
     return []
 
 
+def _issue_path(config: _SentryRequestConfig, issue_id: str) -> str:
+    """The organization issue path, each model-written segment quoted."""
+    org = safe_path_segment(config.organization_slug, label="Sentry organization slug")
+    issue = safe_path_segment(issue_id, label="Sentry issue ID")
+    return f"/api/0/organizations/{org}/issues/{issue}/"
+
+
 def get_sentry_issue(
     *,
     config: _SentryRequestConfig,
@@ -111,7 +121,7 @@ def get_sentry_issue(
     payload = _request_json(
         config,
         "GET",
-        f"/api/0/organizations/{config.organization_slug}/issues/{issue_id}/",
+        _issue_path(config, issue_id),
     )
     return payload if isinstance(payload, dict) else {}
 
@@ -126,7 +136,7 @@ def list_sentry_issue_events(
     payload = _request_json(
         config,
         "GET",
-        f"/api/0/organizations/{config.organization_slug}/issues/{issue_id}/events/",
+        f"{_issue_path(config, issue_id)}events/",
         params=[("per_page", str(limit))],
     )
     return payload if isinstance(payload, list) else []

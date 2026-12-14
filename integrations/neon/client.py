@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from infrastructure.delivery.notifications.redaction import redact_token
+from infrastructure.text.url_validation import safe_path_segment
 from integrations.neon.config import NeonConfig
 from integrations.probes import ProbeResult
 
@@ -37,19 +38,14 @@ class NeonAPIError(RuntimeError):
         self.invalid_input = invalid_input
 
 
-def safe_path_segment(raw: str, *, label: str) -> str:
+def _path_segment(raw: str, *, label: str) -> str:
     """Return ``raw`` stripped, or raise when it is not a plain Neon identifier."""
-    cleaned = (raw or "").strip()
-    if (
-        not cleaned
-        or len(cleaned) > _MAX_PATH_SEGMENT_LEN
-        or ".." in cleaned
-        or not _PATH_SEGMENT_RE.fullmatch(cleaned)
-    ):
-        raise NeonAPIError(
-            f"Invalid Neon {label}: {cleaned[:_MAX_PATH_SEGMENT_LEN]!r}.", invalid_input=True
+    try:
+        return safe_path_segment(
+            raw, label=f"Neon {label}", pattern=_PATH_SEGMENT_RE, max_length=_MAX_PATH_SEGMENT_LEN
         )
-    return cleaned
+    except ValueError as exc:
+        raise NeonAPIError(str(exc), invalid_input=True) from exc
 
 
 def _status_message(status_code: int, body: Any) -> str:
@@ -105,7 +101,7 @@ class NeonClient:
 
     @property
     def project_id(self) -> str:
-        return safe_path_segment(self.config.project_id, label="project ID")
+        return _path_segment(self.config.project_id, label="project ID")
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         query = {key: value for key, value in (params or {}).items() if value not in ("", None)}
@@ -155,20 +151,20 @@ class NeonClient:
         """The requested branch, else the configured one, else the project default."""
         requested = (branch_id or "").strip() or self.config.branch_id
         if requested:
-            return safe_path_segment(requested, label="branch ID")
+            return _path_segment(requested, label="branch ID")
         for branch in self.list_branches():
             if branch.get("default"):
-                return safe_path_segment(str(branch.get("id", "")), label="branch ID")
+                return _path_segment(str(branch.get("id", "")), label="branch ID")
         raise NeonAPIError("The Neon project has no default branch; pass a branch ID.")
 
     def get_branch_storage(self, branch_id: str) -> dict[str, Any]:
         """``GET /projects/{project_id}/branches/{branch_id}/storage``."""
-        branch = safe_path_segment(branch_id, label="branch ID")
+        branch = _path_segment(branch_id, label="branch ID")
         return self._get(f"/projects/{self.project_id}/branches/{branch}/storage")
 
     def list_buckets(self, branch_id: str) -> list[dict[str, Any]]:
         """``GET /projects/{project_id}/branches/{branch_id}/buckets``."""
-        branch = safe_path_segment(branch_id, label="branch ID")
+        branch = _path_segment(branch_id, label="branch ID")
         buckets = self._get(f"/projects/{self.project_id}/branches/{branch}/buckets").get("buckets")
         return [item for item in buckets or [] if isinstance(item, dict)]
 
@@ -183,8 +179,8 @@ class NeonClient:
         cursor: str = "",
     ) -> dict[str, Any]:
         """``GET .../buckets/{bucket}/objects`` — one page of objects and folders."""
-        branch = safe_path_segment(branch_id, label="branch ID")
-        bucket_name = safe_path_segment(bucket, label="bucket name")
+        branch = _path_segment(branch_id, label="branch ID")
+        bucket_name = _path_segment(bucket, label="bucket name")
         return self._get(
             f"/projects/{self.project_id}/branches/{branch}/buckets/{bucket_name}/objects",
             {"prefix": prefix, "delimiter": delimiter, "limit": limit, "cursor": cursor},
@@ -208,4 +204,4 @@ class NeonClient:
         )
 
 
-__all__ = ["NeonAPIError", "NeonClient", "safe_path_segment"]
+__all__ = ["NeonAPIError", "NeonClient"]
