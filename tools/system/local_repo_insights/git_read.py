@@ -1,13 +1,12 @@
-"""Read-only git calls: no prompts, no optional index lock, bounded time."""
+"""Read-only git calls: no prompts, index lock or repository-set programs; bounded time."""
 
 from __future__ import annotations
 
-import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from config.constants.git import GIT_OPTIONAL_LOCKS_ENV, GIT_TERMINAL_PROMPT_ENV
+from infrastructure.safety.git_subprocess import git_read_env
 
 
 class ReadStopped(Exception):
@@ -37,7 +36,7 @@ def git_output(
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            env={**os.environ, GIT_TERMINAL_PROMPT_ENV: "0", GIT_OPTIONAL_LOCKS_ENV: "0"},
+            env=git_read_env(),
             timeout=timeout,
             check=False,
         )

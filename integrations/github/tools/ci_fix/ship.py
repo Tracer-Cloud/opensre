@@ -25,6 +25,7 @@ from integrations.git import (
     remote_branch_sha,
 )
 from integrations.github.client import resolve_github_token
+from integrations.github.git_remote import authenticated_remote
 from integrations.github.tools.ci_fix.context import CiFixContext
 from integrations.github.tools.ci_fix.errors import (
     ERR_NO_CHANGES,
@@ -64,7 +65,12 @@ def checkout_target_branch(workspace: str, ctx: CiFixContext, *, token: str | No
         assert_not_protected(ctx.head_branch, protected_extra=ctx.base_branch)
         if current_branch(workspace) != ctx.head_branch:
             if not _local_branch_exists(workspace, ctx.head_branch):
-                fetch_local_branch(workspace, ctx.head_branch, token=token)
+                fetch_local_branch(
+                    workspace,
+                    ctx.head_branch,
+                    remote=authenticated_remote(ctx.owner, ctx.repo, token),
+                    token=token,
+                )
             checkout_branch(workspace, ctx.head_branch)
     except GitCommandError as exc:
         raise GitHubCiFixError(exc.kind, exc.message, branch_name=ctx.head_branch) from exc
@@ -91,6 +97,7 @@ def push_ci_fix(
     forced; a branch rule that requires a pull request refuses it.
     """
     token = resolve_github_token(github_token)
+    remote = authenticated_remote(ctx.owner, ctx.repo, token)
     pushed_head_sha = ""
     try:
         ensure_git_repo(workspace)
@@ -129,7 +136,7 @@ def push_ci_fix(
                 _capture_existing_commit(workspace, known)
         pushed_head_sha = head_sha(workspace)
         source_branch = ctx.target_branch if ctx.is_branch_target else ctx.head_branch
-        if remote_branch_sha(workspace, source_branch, token=token) != ctx.head_sha:
+        if remote_branch_sha(workspace, source_branch, remote=remote, token=token) != ctx.head_sha:
             raise GitHubCiFixError(
                 "checks_superseded",
                 "The remote source head changed during repair; no push was made.",
@@ -143,11 +150,12 @@ def push_ci_fix(
             PreparedPush(ctx.head_sha, pushed_head_sha, ctx.head_branch, changed),
         )
         if direct:
-            push_base_branch(workspace, ctx.head_branch, token=token or None)
+            push_base_branch(workspace, ctx.head_branch, remote=remote, token=token or None)
         else:
             push_branch(
                 workspace,
                 ctx.head_branch,
+                remote=remote,
                 base_default="" if ctx.is_branch_target else ctx.base_branch,
                 token=token or None,
             )

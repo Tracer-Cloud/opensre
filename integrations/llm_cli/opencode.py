@@ -25,7 +25,9 @@ from integrations.llm_cli.binary_resolver import (
 from integrations.llm_cli.constants import DEFAULT_EXEC_TIMEOUT_SEC
 from integrations.llm_cli.env_overrides import (
     HTTP_LLM_PROVIDER_ENV_KEYS,
+    OPENCODE_CLI_ENV_PREFIXES,
     nonempty_env_values,
+    prefixed_env_values,
 )
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
@@ -204,7 +206,8 @@ class OpenCodeAdapter:
         if resolved_model:
             argv.extend(["-m", resolved_model])
 
-        env: dict[str, str] = {"NO_COLOR": "1"}
+        env = prefixed_env_values(OPENCODE_CLI_ENV_PREFIXES)
+        env["NO_COLOR"] = "1"
         env.update(nonempty_env_values(HTTP_LLM_PROVIDER_ENV_KEYS))
         for key in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
             val = os.environ.get(key, "").strip()

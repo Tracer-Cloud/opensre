@@ -10,8 +10,8 @@ Use this package when adding a new **non-interactive** LLM that shells out to a 
 | `base.py`            | `LLMCLIAdapter` protocol, `CLIProbe`, `CLIInvocation`.                                      |
 | `constants.py`       | Shared runner/adapter constants (probe-cache TTL, tempfail retry knobs, common timeout defaults). |
 | `registry.py`        | `CLI_PROVIDER_REGISTRY`: maps `LLM_PROVIDER` → `adapter_factory` + optional `model_env_key`. `opensre doctor` uses `get_cli_provider_registration()` so any key in this registry is treated as CLI-backed—do not hardcode provider IDs in `doctor.py`. |
-| `subprocess_env.py` | Filtered `env` passed to CLI subprocesses (`build_cli_subprocess_env`). Extend `_SAFE_SUBPROCESS_ENV_PREFIXES` here when a CLI needs vendor-specific env prefixes. |
-| `env_overrides.py` | Optional explicit HTTP/API keys merged into `CLIInvocation.env` when `build_cli_subprocess_env` would drop them (shared tuples + `nonempty_env_values`). |
+| `subprocess_env.py` | Filtered `env` passed to CLI subprocesses (`build_cli_subprocess_env`): shared non-secret keys and locale only. Vendor prefixes are forwarded per adapter, never here. |
+| `env_overrides.py` | Explicit HTTP/API keys and per-vendor env prefixes merged into `CLIInvocation.env` when `build_cli_subprocess_env` would drop them (shared tuples, `nonempty_env_values`, `prefixed_env_values`). |
 | `timeout_utils.py`   | Shared timeout env parsing (`resolve_timeout_from_env` for default + clamp behavior). |
 | `probe_utils.py`     | Shared subprocess probe helpers (currently `run_version_probe` for `<binary> --version`). |
 | `semver_utils.py`    | Shared semver helpers (`parse_semver_three_part`, `semver_to_tuple`). |
@@ -29,7 +29,7 @@ Use this package when adding a new **non-interactive** LLM that shells out to a 
 
 ## Wiring a new provider
 
-**Before merging**, read **[Subprocess environment allowlist](#subprocess-environment-allowlist)** below: if your CLI reads vendor-specific env vars, you must extend `_SAFE_SUBPROCESS_ENV_PREFIXES` in `subprocess_env.py` or the subprocess will not see them (auth and config will break silently).
+**Before merging**, read **[Subprocess environment allowlist](#subprocess-environment-allowlist)** below: if your CLI reads vendor-specific env vars, your adapter must forward them through `CLIInvocation.env` or the subprocess will not see them (auth and config will break silently).
 
 Implement `LLMCLIAdapter` (`detect()` must not raise; `build()` returns argv +
 optional stdin; `parse` / `explain_failure` for success and non-zero exits —
@@ -119,7 +119,7 @@ the connection service probes again after it returns.
 
 `CLIBackedLLMClient` passes only a safe subset of env vars to the subprocess via
 `build_cli_subprocess_env` in `subprocess_env.py` (`_SAFE_SUBPROCESS_ENV_KEYS` +
-`_SAFE_SUBPROCESS_ENV_PREFIXES`).
+locale `LC_*`), plus whatever the adapter put in `CLIInvocation.env`.
 
 Shared HTTP/API overrides live in `env_overrides.py`: use `nonempty_env_values(...)` with
 `OPENAI_PLATFORM_ENV_KEYS` (Codex), `HTTP_LLM_PROVIDER_ENV_KEYS` (OpenCode),
@@ -127,12 +127,13 @@ Shared HTTP/API overrides live in `env_overrides.py`: use `nonempty_env_values(.
 or `COPILOT_CLI_ENV_KEYS` (Copilot CLI credential envs: `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`) plus `COPILOT_CLI_CONFIG_ENV_KEYS` (`COPILOT_HOME`, `COPILOT_MODEL`, `COPILOT_GH_HOST`, `GH_HOST`).
 Extend those tuples when you add a matching API-key env to `LLMSettings`.
 
-**Kimi** does not use those tuples today: OAuth/API material is covered by forwarding any `KIMI_*` keys via `_SAFE_SUBPROCESS_ENV_PREFIXES`. A Kimi Code provider can name any variable as its key (`api_key_env` in `config.toml`), so `KimiAdapter.build()` forwards exactly those variables through `CLIInvocation.env`.
+**Kimi** does not use those tuples today: `KimiAdapter.build()` forwards its `KIMI_*` keys (`KIMI_CLI_ENV_PREFIXES`). A Kimi Code provider can name any variable as its key (`api_key_env` in `config.toml`), so `KimiAdapter.build()` forwards exactly those variables through `CLIInvocation.env`.
 
-The current prefix allowlist includes `CODEX_`, `CURSOR_`, `CLAUDE_`, `OPENCODE_`, `KIMI_`, and locale keys (`LC_`). `COPILOT_` is deliberately NOT a prefix entry — `COPILOT_GITHUB_TOKEN` is a GitHub PAT, and a blanket prefix would leak it into every other CLI subprocess; the Copilot adapter forwards every Copilot-scoped env via its own `CLIInvocation.env` instead (see `COPILOT_CLI_ENV_KEYS` / `COPILOT_CLI_CONFIG_ENV_KEYS` in `env_overrides.py`).
+The shared prefix allowlist is locale only (`LC_`). Vendor prefixes carry secrets (`GEMINI_API_KEY`, `CURSOR_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_GITHUB_TOKEN`), so each adapter forwards only its own through `CLIInvocation.env`: `prefixed_env_values(...)` with `CODEX_CLI_ENV_PREFIXES`, `CURSOR_CLI_ENV_PREFIXES`, `CLAUDE_CLI_ENV_PREFIXES`, `GEMINI_CLI_ENV_PREFIXES`, `ANTIGRAVITY_CLI_ENV_PREFIXES`, `OPENCODE_CLI_ENV_PREFIXES`, `KIMI_CLI_ENV_PREFIXES` or `PI_CLI_ENV_PREFIXES`; Copilot uses explicit key tuples (`COPILOT_CLI_ENV_KEYS` / `COPILOT_CLI_CONFIG_ENV_KEYS`).
 
-**If your CLI reads custom env vars** (e.g. `GEMINI_*`) you must add the
-relevant prefix to `_SAFE_SUBPROCESS_ENV_PREFIXES` in `subprocess_env.py`, otherwise the
+**If your CLI reads custom env vars** (e.g. `GEMINI_*`) forward them from the
+adapter's `CLIInvocation.env` (and any probe env) with a `*_CLI_ENV_PREFIXES` tuple; never
+add a vendor prefix to `_SAFE_SUBPROCESS_ENV_PREFIXES`, which reaches every CLI. Otherwise the
 subprocess will not receive those vars and authentication or configuration will silently
 fail. Add a test that asserts the required keys are forwarded.
 
@@ -162,7 +163,7 @@ CODEX_BIN=
 - Define `<PROVIDER>_BIN` + `<PROVIDER>_MODEL` per [Per-provider env vars](#per-provider-env-vars-required-for-every-new-cli); reuse `resolve_cli_binary(..., explicit_env_key=...)` for `_resolve_binary`.
 - Implement `detect()` with `--version` + auth status checks; follow the three-state `logged_in` pattern above.
 - Write `_classify_<name>_auth` — test against a real logged-in **and** logged-out session before merging.
-- If the CLI reads custom env vars (e.g. `GEMINI_*`), add the prefix to `_SAFE_SUBPROCESS_ENV_PREFIXES` in `subprocess_env.py`.
+- If the CLI reads custom env vars (e.g. `GEMINI_*`), add a `*_CLI_ENV_PREFIXES` tuple in `env_overrides.py` and forward it from the adapter's `CLIInvocation.env`.
 - Register the provider in `registry.py` and add the same `LLM_PROVIDER` value in `config/llm_settings.py`.
 - (Optional) Add wizard onboarding option in `surfaces/shared/llm_setup/catalog.py`.
 - Add tests under `tests/integrations/llm_cli/` for detect/build/failure paths, including env forwarding.

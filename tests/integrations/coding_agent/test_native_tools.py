@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from integrations.coding_agent.native_tools import WorkspaceTools
 
@@ -36,3 +38,18 @@ def test_tools_stay_inside_the_checkout_and_leave_git_history_to_the_caller(
     for command in ("git commit -am fix", "make lint && git push", "sh -c 'git reset --hard'"):
         assert tools["bash"](command=command)["ok"] is False
     assert tools["bash"](command="git status --short")["ok"] is True
+
+
+def test_bash_runs_without_provider_credentials(tmp_path: Path) -> None:
+    """Test code the agent runs must not read any LLM provider's key from its environment."""
+    names = ("GEMINI_API_KEY", "CURSOR_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY")
+    with patch.dict(os.environ, {name: f"value-of-{name.lower()}" for name in names}):
+        workspace = WorkspaceTools(str(tmp_path), deadline=time.monotonic() + 60)
+    bash = {tool.name: tool.run for tool in workspace.registered_tools()}["bash"]
+
+    result = bash(command="env")
+
+    assert result["ok"] is True
+    listed = {line.partition("=")[0] for line in result["stdout"].splitlines()}
+    assert "PATH" in listed
+    assert not set(names) & listed

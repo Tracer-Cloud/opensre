@@ -410,7 +410,7 @@ def test_push_to_branch_pushes_onto_the_target_and_surfaces_a_refusing_branch_ru
             push_ci_fix("/w", ctx=ctx, result=fix, direct=True)
 
     assert (direct.branch_name, direct.head_sha) == ("main", "b" * 40)
-    pushed_main.assert_called_with("/w", "main", token=None)
+    pushed_main.assert_called_with("/w", "main", remote="origin", token=None)
     push_branch.assert_not_called()
     assert refused.value.kind == PUSH_RULE_REJECTED
 
@@ -1299,7 +1299,7 @@ def test_push_ci_fix_branch_mode_pushes_repair_branch_without_protected_opt_in()
         patch(
             "integrations.github.tools.ci_fix.ship.remote_branch_sha",
             return_value=_BRANCH_CTX.head_sha,
-        ),
+        ) as remote_head,
         patch("integrations.github.tools.ci_fix.ship.push_branch") as push,
     ):
         result = push_ci_fix(
@@ -1311,6 +1311,10 @@ def test_push_ci_fix_branch_mode_pushes_repair_branch_without_protected_opt_in()
 
     assert result.branch_name == "opensre/ci-fix-main-ea14998-12345678"
     assert push.call_args.kwargs["base_default"] == ""
+    # The token goes to the repository OpenSRE resolved, never to the checkout's remote config.
+    pinned = f"https://github.com/{repair_ctx.owner}/{repair_ctx.repo}.git"
+    assert push.call_args.kwargs["remote"] == pinned
+    assert remote_head.call_args.kwargs["remote"] == pinned
     assert commit.call_args.args[2].splitlines()[0].startswith("fix: repair CI for main - ")
 
 

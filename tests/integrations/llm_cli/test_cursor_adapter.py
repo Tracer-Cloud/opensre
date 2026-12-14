@@ -270,19 +270,14 @@ def test_cli_backed_client_invoke_forwards_cursor_env(mock_run: MagicMock) -> No
         logged_in=True,
         detail="ok",
     )
-    mock_adapter.build.return_value = MagicMock(
-        argv=["agent", "--print", "--trust"],
-        stdin="hello",
-        cwd="/tmp",
-        env=None,
-        timeout_sec=30.0,
-    )
+    mock_adapter.build.side_effect = lambda **kwargs: CursorAdapter().build(**kwargs)
     mock_adapter.parse.return_value = "answer"
     mock_adapter.explain_failure.return_value = "fail"
 
     mock_run.return_value = MagicMock(returncode=0, stdout="answer\n", stderr="")
 
     with (
+        patch("integrations.llm_cli.binary_resolver.shutil.which", return_value="agent"),
         patch("infrastructure.safety.guardrails.evaluator.get_guardrail_evaluator") as guardrails,
         patch.dict(
             os.environ,

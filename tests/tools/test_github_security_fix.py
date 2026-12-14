@@ -964,10 +964,12 @@ def test_ship_security_fix_uses_resolved_token_for_git_and_pr(
 
     assert ship.pr == PullRequest(url="https://github.com/acme/app/pull/9", number=9)
     assert ship.branch_name == "opensre/github-security-fix-dependabot-12-abc123"
-    mock_default_branch.assert_called_once_with("/ws", token="env-token")
+    pinned = "https://github.com/acme/app.git"
+    mock_default_branch.assert_called_once_with("/ws", token="env-token", remote=pinned)
     mock_push_branch.assert_called_once_with(
         "/ws",
         "opensre/github-security-fix-dependabot-12-abc123",
+        remote=pinned,
         base_default="main",
         token="env-token",
     )

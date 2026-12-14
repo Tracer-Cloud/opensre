@@ -849,6 +849,7 @@ def test_anthropic_key_not_in_blanket_subprocess_env() -> None:
 
 
 def test_claude_prefix_forwarded_to_subprocess() -> None:
+    from integrations.llm_cli.claude_code import _anthropic_env_overrides
     from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
 
     with patch.dict(
@@ -856,7 +857,7 @@ def test_claude_prefix_forwarded_to_subprocess() -> None:
         {"CLAUDE_CODE_MODEL": "claude-opus-4-7", "CLAUDE_CODE_BIN": "/usr/bin/claude"},
         clear=False,
     ):
-        env = build_cli_subprocess_env(None)
+        env = build_cli_subprocess_env(_anthropic_env_overrides())
 
     assert env["CLAUDE_CODE_MODEL"] == "claude-opus-4-7"
     assert env["CLAUDE_CODE_BIN"] == "/usr/bin/claude"

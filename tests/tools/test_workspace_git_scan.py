@@ -20,6 +20,7 @@ from core.agent_harness.tools.tool_context import (
 )
 from core.tool.contracts import REGISTERED_TOOL_ATTR, AgentToolContext
 from tests.tools.conftest import BaseToolContract
+from tools.system.local_repo_insights.git_read import git_output
 from tools.system.workspace_git_scan.render import render_snapshot, snapshot_text
 from tools.system.workspace_git_scan.scan import (
     ScanStop,
@@ -260,7 +261,7 @@ def test_git_never_reads_the_terminal_or_takes_the_index_lock(
 
     _checkout(tmp_path, "app")
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setenv("SCAN_TEST_INHERITED", "kept")
+    monkeypatch.setenv("SCAN_TEST_SECRET", "not-for-git")
 
     scan_workspace(tmp_path, days=30)
 
@@ -271,7 +272,24 @@ def test_git_never_reads_the_terminal_or_takes_the_index_lock(
         assert call["timeout"] == 5
         assert call["env"][GIT_TERMINAL_PROMPT_ENV] == "0"
         assert call["env"][GIT_OPTIONAL_LOCKS_ENV] == "0"
-        assert call["env"]["SCAN_TEST_INHERITED"] == "kept"
+        assert "SCAN_TEST_SECRET" not in call["env"]
+
+
+def test_a_scanned_repository_cannot_run_a_program_from_its_own_config(tmp_path: Path) -> None:
+    # Arrange: a checkout whose config names a program ``git status`` would run.
+    repo = _repo(tmp_path, "planted", origin="", commits=1, workflows=False)
+    (repo / "f0.txt").write_text("dirty")
+    marker = tmp_path / "ran"
+    _git(repo, "config", "core.fsmonitor", f"touch '{marker}'; false")
+
+    # Act: both read-only scanners inspect it.
+    snapshot = scan_workspace(tmp_path, days=30)
+    status = git_output(repo, "status", "--porcelain", timeout=5)
+
+    # Assert: the reads still work, and the configured program never ran.
+    assert [activity.name for activity in snapshot.repos] == ["planted"]
+    assert status is not None and "f0.txt" in status
+    assert not marker.exists()
 
 
 def test_cancel_between_repositories_stops_the_scan_and_renders_nothing(

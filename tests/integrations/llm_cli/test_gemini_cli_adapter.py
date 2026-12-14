@@ -14,6 +14,7 @@ from integrations.llm_cli.gemini_cli import (
     _PROBE_TIMEOUT_SEC,
     GeminiCLIAdapter,
     _fallback_gemini_cli_paths,
+    _gemini_auth_env_overrides,
     _resolve_exec_timeout_seconds,
 )
 from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
@@ -336,7 +337,7 @@ def test_gemini_google_prefix_forwarded_to_subprocess() -> None:
         },
         clear=False,
     ):
-        env = build_cli_subprocess_env(None)
+        env = build_cli_subprocess_env(_gemini_auth_env_overrides())
 
     assert env["GEMINI_CLI_MODEL"] == "gemini-2.5-pro"
     assert env["GEMINI_CLI_BIN"] == "/usr/bin/gemini"

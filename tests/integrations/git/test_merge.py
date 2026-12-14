@@ -207,9 +207,7 @@ def test_fetch_uses_explicit_token_without_putting_it_in_argv(monkeypatch) -> No
         return subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr(merge, "_run_git", run)
-    monkeypatch.setattr(
-        merge, "_remote_https_base", lambda *_args: "https://github.com/", raising=False
-    )
+    monkeypatch.setattr(merge, "_auth_base", lambda *_args: "https://github.com/")
     fetch_remote_branch("/checkout", "demo/repair", token="private-demo-token")
     _, args, kwargs = calls[-1]
     assert args == ("fetch", "origin", "refs/heads/demo/repair:refs/remotes/origin/demo/repair")

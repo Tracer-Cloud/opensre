@@ -29,6 +29,7 @@ from integrations.git import (
     short_head,
 )
 from integrations.github.client import resolve_github_token
+from integrations.github.git_remote import authenticated_remote
 from integrations.github.pull_requests import (
     ERR_GITHUB_TOKEN as GH_PR_ERR_GITHUB_TOKEN,
 )
@@ -137,8 +138,8 @@ def _changed_by_fix(workspace: str, baseline: Mapping[str, str] | None) -> list[
     return changed
 
 
-def _base_branch(workspace: str, token: str) -> str:
-    base = default_branch(workspace, token=token or None)
+def _base_branch(workspace: str, token: str, remote: str) -> str:
+    base = default_branch(workspace, token=token or None, remote=remote)
     if not base:
         raise GitHubSecurityFixError(
             ERR_PR_FAILED, "Could not determine the repository's default branch."
@@ -169,7 +170,13 @@ def _push_and_open_pr(
 ) -> PullRequest:
     """Push the committed fix *branch* and open its PR into *base*."""
     try:
-        push_branch(workspace, branch, base_default=base, token=token or None)
+        push_branch(
+            workspace,
+            branch,
+            remote=authenticated_remote(ctx.owner, ctx.repo, token),
+            base_default=base,
+            token=token or None,
+        )
         return open_pull_request(
             workspace,
             head_branch=branch,
@@ -195,10 +202,11 @@ def ship_security_fix(
 ) -> ShipResult:
     """Commit the security fix to a fresh branch, push it, and open a PR."""
     token = resolve_github_token(github_token)
+    remote = authenticated_remote(ctx.owner, ctx.repo, token)
     try:
         ensure_git_repo(workspace)
         changed = _changed_by_fix(workspace, baseline)
-        base = _base_branch(workspace, token)
+        base = _base_branch(workspace, token, remote)
         branch = build_branch_name(workspace, ctx)
         if current_branch(workspace) != branch:
             checkout_branch(workspace, base)
@@ -216,10 +224,10 @@ def ship_security_fix(
     return ShipResult(branch_name=branch, pr=pr)
 
 
-def _pushed(workspace: str, base: str, token: str) -> bool:
+def _pushed(workspace: str, base: str, token: str, remote: str) -> bool:
     """Push the checked-out *base*; False when a remote branch rule refuses it."""
     try:
-        push_base_branch(workspace, base, token=token or None)
+        push_base_branch(workspace, base, remote=remote, token=token or None)
     except GitCommandError as exc:
         if exc.kind == PUSH_RULE_REJECTED:
             return False
@@ -227,21 +235,21 @@ def _pushed(workspace: str, base: str, token: str) -> bool:
     return True
 
 
-def _push_to_base(workspace: str, base: str, token: str) -> bool:
+def _push_to_base(workspace: str, base: str, token: str, remote: str) -> bool:
     """Push the fix commit onto *base*, rebasing once if it moved; False when a rule refuses it."""
     try:
-        return _pushed(workspace, base, token)
+        return _pushed(workspace, base, token, remote)
     except GitCommandError as exc:
         if exc.kind != PUSH_STALE:
             raise
-    fetch_remote_branch(workspace, base, token=token or None)
+    fetch_remote_branch(workspace, base, source=remote, token=token or None)
     if not rebase_onto(workspace, f"origin/{base}"):
         raise GitCommandError(
             MERGE_FAILED,
             f"'{base}' moved while the fix ran and the fix conflicts with the new commits; "
             "nothing was pushed.",
         )
-    return _pushed(workspace, base, token)
+    return _pushed(workspace, base, token, remote)
 
 
 def push_security_fix(
@@ -259,10 +267,11 @@ def push_security_fix(
     the commit into a PR instead, and ``pr_reason`` says why.
     """
     token = resolve_github_token(github_token)
+    remote = authenticated_remote(ctx.owner, ctx.repo, token)
     try:
         ensure_git_repo(workspace)
         changed = _changed_by_fix(workspace, baseline)
-        base = _base_branch(workspace, token)
+        base = _base_branch(workspace, token, remote)
         checked_out = current_branch(workspace)
         if checked_out != base:
             raise GitHubSecurityFixError(
@@ -271,7 +280,7 @@ def push_security_fix(
                 f"default branch '{base}'; nothing was pushed.",
             )
         _commit_fix(workspace, ctx, result, changed)
-        if _push_to_base(workspace, base, token):
+        if _push_to_base(workspace, base, token, remote):
             return ShipResult(branch_name=base, commit_sha=head_sha(workspace))
         branch = build_branch_name(workspace, ctx)
         create_branch(workspace, branch, base_default=base)

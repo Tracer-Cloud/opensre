@@ -31,7 +31,12 @@ from integrations.llm_cli.binary_resolver import (
     resolve_cli_binary,
 )
 from integrations.llm_cli.claude_code import ClaudeCodeAdapter
-from integrations.llm_cli.env_overrides import ANTHROPIC_CLI_ENV_KEYS, nonempty_env_values
+from integrations.llm_cli.env_overrides import (
+    ANTHROPIC_CLI_ENV_KEYS,
+    CLAUDE_CLI_ENV_PREFIXES,
+    nonempty_env_values,
+    prefixed_env_values,
+)
 from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
 
 _INSTALL_HINT = "npm i -g @anthropic-ai/claude-code"
@@ -49,7 +54,8 @@ def _resolve_binary() -> str | None:
 
 
 def _subprocess_env() -> dict[str, str]:
-    env: dict[str, str] = {"NO_COLOR": "1"}
+    env = prefixed_env_values(CLAUDE_CLI_ENV_PREFIXES)
+    env["NO_COLOR"] = "1"
     env.update(nonempty_env_values(ANTHROPIC_CLI_ENV_KEYS))
     return build_cli_subprocess_env(env)
 
