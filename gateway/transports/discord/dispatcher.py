@@ -84,15 +84,6 @@ class DiscordTurnDispatcher:
         self._bot_user_id = bot_user_id
 
     def dispatch(self, inbound: DiscordInboundMessage) -> None:
-        # /stop must not wait on the per-conversation turn lock.
-        if is_stop_command(inbound.text):
-            if not self._active_cancels.request_stop(inbound.conversation_key):
-                send_message(
-                    channel_id=inbound.channel_id,
-                    content=NO_ACTIVE_TURN_MESSAGE,
-                    bot_token=self._bot_token,
-                )
-            return
         try:
             scope = resolve_discord_scope(guild_id=inbound.guild_id, user_id=inbound.user_id)
         except PrincipalResolutionError:
@@ -104,11 +95,48 @@ class DiscordTurnDispatcher:
             return
         try:
             with bound_storage_scope(scope):
+                # /stop must not wait on the per-conversation turn lock.
+                if is_stop_command(inbound.text):
+                    self._stop(inbound, scope)
+                    return
                 if not self._admit(inbound, scope):
                     return
                 self._run_turn(inbound, scope)
         except Exception:
             self._logger.error("[discord-gateway] turn failed", exc_info=True)
+
+    def _stop(self, inbound: DiscordInboundMessage, scope: StorageScope) -> None:
+        """Honour a ``stop`` message from a sender a normal turn would authorize.
+
+        An un-tagged reply counts only in a thread the bot already joined, and
+        draws no reply when nothing is running there.
+        """
+        if not inbound.addressed and not self._session_resolver.has_conversation(
+            conversation_key=inbound.conversation_key,
+            principal=scope.principal,
+        ):
+            return
+        decision = enforce_inbound_discord_message_security(
+            user_id=inbound.user_id,
+            channel_id=inbound.channel_id,
+            text=inbound.text,
+            env_allowed_user_ids=self._settings.allowed_user_ids,
+            allow_open_guild=self._settings.allow_open_guild,
+            is_guild_message=inbound.is_guild_message,
+        )
+        if not decision.allowed:
+            self._logger.info(
+                "[discord-gateway] stop from unauthorized user=%s channel=%s ignored",
+                inbound.user_id,
+                inbound.channel_id,
+            )
+            return
+        if not self._active_cancels.request_stop(inbound.conversation_key) and inbound.addressed:
+            send_message(
+                channel_id=inbound.channel_id,
+                content=NO_ACTIVE_TURN_MESSAGE,
+                bot_token=self._bot_token,
+            )
 
     def _admit(self, inbound: DiscordInboundMessage, scope: StorageScope) -> bool:
         if inbound.addressed:
@@ -219,6 +247,7 @@ class DiscordTurnDispatcher:
                         broker=self._approvals,
                         bot_token=self._bot_token,
                         channel_id=inbound.channel_id,
+                        requester_id=inbound.user_id,
                     )
                 ),
             )

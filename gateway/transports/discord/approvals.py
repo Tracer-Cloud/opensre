@@ -34,10 +34,12 @@ class DiscordApprovalPrompter:
         broker: ApprovalBroker,
         bot_token: str,
         channel_id: str,
+        requester_id: str,
     ) -> None:
         self._broker = broker
         self._bot_token = bot_token
         self._channel_id = channel_id
+        self._requester_id = requester_id
 
     def request(
         self,
@@ -50,6 +52,7 @@ class DiscordApprovalPrompter:
         approval_id = self._broker.create(
             platform="discord",
             chat_id=self._channel_id,
+            requester_id=self._requester_id,
         )
         preview = arguments_preview(arguments)
         body = f"**Approval needed — `{tool_name}`**"
@@ -111,7 +114,8 @@ def handle_component_interaction(
     if not allowed_user_ids_set or user_id not in allowed_user_ids_set:
         logger.info("[discord-gateway] approval click from unauthorized user=%s ignored", user_id)
         return False
-    return broker.resolve(approval_id, approved=approved, decided_by=user_id)
+    channel_id = str(interaction.channel_id or "")
+    return broker.resolve(approval_id, approved=approved, decided_by=user_id, chat_id=channel_id)
 
 
 def _approval_components(approval_id: str) -> list[dict[str, Any]]:

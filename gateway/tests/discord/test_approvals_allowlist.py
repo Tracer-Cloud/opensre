@@ -12,6 +12,7 @@ from gateway.transports.discord.approvals import handle_component_interaction
 def _interaction(*, user_id: str, approval_id: str = "appr-1") -> SimpleNamespace:
     return SimpleNamespace(
         user=SimpleNamespace(id=user_id),
+        channel_id=555,
         data={"custom_id": f"{APPROVE_ACTION_ID}:{approval_id}"},
     )
 
@@ -47,4 +48,4 @@ def test_approval_allowed_for_listed_user() -> None:
         allowed_user_ids=["111"],
     )
     assert ok is True
-    broker.resolve.assert_called_once_with("appr-1", approved=True, decided_by="111")
+    broker.resolve.assert_called_once_with("appr-1", approved=True, decided_by="111", chat_id="555")

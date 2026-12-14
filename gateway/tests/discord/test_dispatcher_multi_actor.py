@@ -151,3 +151,24 @@ def test_alice_and_bob_parallel_turns_get_distinct_sessions(
         actor=BOB,
     )
     assert alice_session.session_id != bob_session.session_id
+
+
+def test_a_stop_from_outside_the_allowlist_cancels_nobody(resolver: SessionResolver) -> None:
+    dispatcher = DiscordTurnDispatcher(
+        settings=_settings(),
+        bot_token="discord-test-token",
+        session_resolver=resolver,
+        handler=lambda *_args: None,
+        logger=logging.getLogger("test-discord-dispatcher"),
+        bot_user_id="BOT",
+    )
+    alice_turn = threading.Event()
+    dispatcher._active_cancels.register(_inbound(user_id=ALICE).conversation_key, alice_turn)
+
+    with patch("gateway.transports.discord.dispatcher.send_message") as send:
+        dispatcher.dispatch(_inbound(user_id="U_MALLORY", text="stop"))
+        assert not alice_turn.is_set()
+        send.assert_not_called()
+
+        dispatcher.dispatch(_inbound(user_id=BOB, text="stop"))
+    assert alice_turn.is_set()

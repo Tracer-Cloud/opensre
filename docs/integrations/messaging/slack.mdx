@@ -224,7 +224,7 @@ opensre gateway status
 | `opensre gateway logs -f` | Follow live gateway logs |
 | `opensre gateway stop` | Stop the daemon |
 
-Built-in chat commands: `/new` (fresh session), `/help`, `/pair <code>`, and `stop` to stop the reply running in the thread.
+Built-in chat commands: `/new` (fresh session), `/help`, `/pair <code>`, and `stop` to stop the reply running in the thread. Only allowed users can stop a reply, and a `stop` in a thread needs an @mention unless OpenSRE already replied in that thread.
 
 While a turn runs, the gateway adds an 👀 (`eyes`) reaction on the inbound message, then swaps to ✅ (`white_check_mark`) when the reply is finalized.
 

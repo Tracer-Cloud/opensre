@@ -282,3 +282,31 @@ def test_cancel_naming_an_actor_reaches_only_that_actors_prompt(queue: PromptQue
     assert (by_bob.status_code, by_bob.json()["error"]) == (HTTPStatus.NOT_FOUND, "unknown_prompt")
     assert by_alice.status_code == HTTPStatus.OK
     assert by_alice.json()["error"] == ERROR_CANCELLED
+
+
+def test_reading_or_answering_naming_an_actor_reaches_only_that_actors_prompt(
+    queue: PromptQueue,
+) -> None:
+    # Arrange: alice's prompt is waiting for her answer
+    client = TestClient(webapp.app, client=_LOOPBACK, base_url="http://127.0.0.1")
+    alices = queue.submit("fix ci", context={}, actor="alice")
+    assert alices is not None
+    queue.take(timeout_seconds=0.01)
+    queue.needs_input(alices, "Which branch?", choice={"title": "Which branch?"})
+
+    # Act
+    read_by_bob = client.get(f"/v1/prompt/{alices.id}", params={"actor": "bob"})
+    answered_by_bob = client.post(
+        f"/v1/prompt/{alices.id}/answer", json={"answer": "main", "actor": "bob"}
+    )
+    read_by_alice = client.get(f"/v1/prompt/{alices.id}", params={"actor": "alice"})
+    answered_by_alice = client.post(
+        f"/v1/prompt/{alices.id}/answer", json={"answer": "main", "actor": "alice"}
+    )
+
+    # Assert: bob gets the same answer as for an id that does not exist
+    unknown = (HTTPStatus.NOT_FOUND, "unknown_prompt")
+    assert (read_by_bob.status_code, read_by_bob.json()["error"]) == unknown
+    assert (answered_by_bob.status_code, answered_by_bob.json()["error"]) == unknown
+    assert read_by_alice.status_code == HTTPStatus.OK
+    assert answered_by_alice.status_code == HTTPStatus.ACCEPTED

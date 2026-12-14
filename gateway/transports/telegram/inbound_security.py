@@ -6,7 +6,9 @@ from dataclasses import dataclass
 
 from config.constants.gateway import ROTATE_SESSION
 from gateway.core.middleware.identity_policy import (
+    attempt_pairing,
     load_identity_policy,
+    with_env_allowlist,
 )
 from gateway.transports.telegram.settings import connected_chat_user_id
 from integrations.messaging_security import (
@@ -15,7 +17,6 @@ from integrations.messaging_security import (
     MessagingPlatform,
     audit_log_inbound_message,
     authorize_inbound_message,
-    complete_pairing,
     message_hash,
 )
 
@@ -51,18 +52,12 @@ def enforce_inbound_telegram_message_security(
     env_allowed_user_ids: list[str],
 ) -> InboundDecision:
     """Authorize inbound Telegram DM text and handle /pair attempts."""
-    record, policy = load_identity_policy(MessagingPlatform.TELEGRAM.value)
-    if env_allowed_user_ids and not policy.allowed_user_ids:
-        policy.allowed_user_ids = list(env_allowed_user_ids)
-        policy.inbound_enabled = True
+    record, stored = load_identity_policy(MessagingPlatform.TELEGRAM.value)
+    policy = with_env_allowlist(stored, env_allowed_user_ids)
 
     if text.strip().lower().startswith("/pair "):
         code = text.strip().split(maxsplit=1)[1] if " " in text.strip() else ""
-        # A pairing code must not open a chat the allow-list keeps out.
-        if policy.allowed_chat_ids and chat_id not in policy.allowed_chat_ids:
-            ok, msg = False, "Pairing is not available in this chat."
-        else:
-            ok, msg = complete_pairing(policy=policy, user_id=user_id, code=code)
+        ok, msg, updated = attempt_pairing(stored, user_id=user_id, chat_id=chat_id, code=code)
         audit_log_inbound_message(
             platform=MessagingPlatform.TELEGRAM.value,
             user_id=user_id,
@@ -74,8 +69,8 @@ def enforce_inbound_telegram_message_security(
         return InboundDecision(
             allowed=False,
             reply_text=msg,
-            persist_policy=True,
-            updated_policy=policy,
+            persist_policy=updated is not None,
+            updated_policy=updated,
         )
 
     if text.strip().lower() in {"/start", "/help"}:

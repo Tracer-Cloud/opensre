@@ -35,7 +35,7 @@ def test_request_posts_prompt_registers_and_resolves_on_approve() -> None:
         # request() registers under client.send_message's return; grab it via the broker.
         matched = pending.claim(frozenset({"prompt1"}), pubkey=REQUESTER, channel_id="chan-1")
         assert matched is not None
-        broker.resolve(matched, approved=True, decided_by=REQUESTER)
+        broker.resolve(matched, approved=True, decided_by=REQUESTER, chat_id="chan-1")
 
     # Patch broker.wait to trigger resolution synchronously instead of a real thread race.
     original_wait = broker.wait

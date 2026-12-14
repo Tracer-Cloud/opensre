@@ -39,7 +39,7 @@ Discord turns are billed and stored against the organization in `ORGANIZATION_ID
 
 Set `DISCORD_SILO_GUILD_IDS` on any deployment holding real credentials. Leaving it unset means any server that adds the bot inherits that organization's integrations.
 
-Approving a write action always requires `DISCORD_ALLOWED_USERS`. `DISCORD_ALLOW_OPEN_GUILD` opens chat, never approvals, so with no allowlist every Approve/Deny click is ignored.
+Approving a write action always requires `DISCORD_ALLOWED_USERS`. `DISCORD_ALLOW_OPEN_GUILD` opens chat, never approvals, so with no allowlist every Approve/Deny click is ignored. Only the person whose message raised the request can answer it, in the channel it was posted to.
 
 Allow yourself explicitly:
 

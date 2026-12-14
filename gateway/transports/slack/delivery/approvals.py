@@ -35,11 +35,13 @@ class ThreadApprovalPrompter:
         broker: ApprovalBroker,
         channel_id: str,
         thread_ts: str,
+        requester_id: str,
     ) -> None:
         self._client = client
         self._broker = broker
         self._channel_id = channel_id
         self._thread_ts = thread_ts
+        self._requester_id = requester_id
 
     def request(
         self,
@@ -53,6 +55,7 @@ class ThreadApprovalPrompter:
         approval_id = self._broker.create(
             platform="slack",
             chat_id=self._channel_id,
+            requester_id=self._requester_id,
         )
         prompt_text = _prompt_text(tool_name, reason)
         message_ts = self._client.post_message(
@@ -96,11 +99,13 @@ def handle_block_actions_payload(
 
     Returns whether a pending approval was resolved. Clicks from users
     outside the allowlist are ignored — buttons are visible to the whole
-    channel but only authorized members may decide.
+    channel but only authorized members may decide, and the broker counts
+    only the requester's click in the channel the prompt was posted in.
     """
     if str(payload.get("type") or "") != "block_actions":
         return False
     user_id = str((payload.get("user") or {}).get("id") or "")
+    channel_id = str((payload.get("channel") or {}).get("id") or "")
     actions = payload.get("actions")
     if not user_id or not isinstance(actions, list):
         return False
@@ -122,6 +127,7 @@ def handle_block_actions_payload(
             approval_id,
             approved=action_id == APPROVE_ACTION_ID,
             decided_by=user_id,
+            chat_id=channel_id,
         ):
             resolved = True
     return resolved

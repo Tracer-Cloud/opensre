@@ -93,8 +93,16 @@ class SlackTurnDispatcher:
         may be busy, and the turn itself holds the conversation lock. The
         stopped turn clears its loading status, which is what ends Slack's
         "processing" agent session; with nothing running, clear it here.
+        Only a sender a normal turn would authorize may stop one.
         """
         try:
+            if not self._stop_authorized(
+                team_id=request.team_id,
+                user_id=request.user_id,
+                channel_id=request.channel_id,
+                text="stop",
+            ):
+                return
             if self._active_cancels.request_stop(request.conversation_key):
                 self._logger.info(
                     "[slack-gateway] turn stopped from Slack user=%s channel=%s",
@@ -119,8 +127,7 @@ class SlackTurnDispatcher:
     def dispatch(self, inbound: SlackInboundMessage) -> None:
         # /stop must not wait on the per-conversation turn lock.
         if is_stop_command(inbound.text):
-            if not self._active_cancels.request_stop(inbound.conversation_key):
-                self._post(inbound, NO_ACTIVE_TURN_MESSAGE)
+            self._stop_from_message(inbound)
             return
         try:
             scope = resolve_slack_scope(team_id=inbound.team_id, user_id=inbound.user_id)
@@ -166,6 +173,74 @@ class SlackTurnDispatcher:
                     channel=inbound.channel_id,
                     timestamp=inbound.ts,
                 )
+
+    def _stop_from_message(self, inbound: SlackInboundMessage) -> None:
+        """Honour a ``stop`` message from a sender a normal turn would authorize.
+
+        An un-tagged reply counts only in a thread the bot already joined, and
+        draws no reply when nothing is running there: "cancel the meeting"
+        between people must not get an answer from the bot.
+        """
+        try:
+            if not self._stop_authorized(
+                team_id=inbound.team_id,
+                user_id=inbound.user_id,
+                channel_id=inbound.channel_id,
+                text=inbound.text,
+                joined_conversation_key=None if inbound.addressed else inbound.conversation_key,
+            ):
+                return
+            if (
+                not self._active_cancels.request_stop(inbound.conversation_key)
+                and inbound.addressed
+            ):
+                self._post(inbound, NO_ACTIVE_TURN_MESSAGE)
+        except Exception:
+            self._logger.error("[slack-gateway] stop failed", exc_info=True)
+
+    def _stop_authorized(
+        self,
+        *,
+        team_id: str,
+        user_id: str,
+        channel_id: str,
+        text: str,
+        joined_conversation_key: str | None = None,
+    ) -> bool:
+        """Whether this sender may stop a turn here, by the same check a turn runs.
+
+        ``joined_conversation_key`` is set for a message that did not address
+        the bot; it then counts only in a conversation the bot already joined.
+        """
+        try:
+            scope = resolve_slack_scope(team_id=team_id, user_id=user_id)
+        except PrincipalResolutionError:
+            self._logger.error(
+                "[slack-gateway] stop refused: unresolved principal channel=%s",
+                channel_id,
+                exc_info=True,
+            )
+            return False
+        with bound_storage_scope(scope):
+            if joined_conversation_key is not None and not self._session_resolver.has_conversation(
+                conversation_key=joined_conversation_key,
+                principal=scope.principal,
+            ):
+                return False
+            decision = enforce_inbound_slack_message_security(
+                user_id=user_id,
+                channel_id=channel_id,
+                text=text,
+                env_allowed_user_ids=self._settings.allowed_user_ids,
+                allow_open_workspace=self._settings.allow_open_workspace,
+            )
+        if not decision.allowed:
+            self._logger.info(
+                "[slack-gateway] stop from unauthorized user=%s channel=%s ignored",
+                user_id,
+                channel_id,
+            )
+        return decision.allowed
 
     def _admit(self, inbound: SlackInboundMessage, scope: StorageScope) -> bool:
         """Layered gate: decide whether this inbound message runs a turn at all.

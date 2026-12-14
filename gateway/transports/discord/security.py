@@ -6,7 +6,9 @@ from dataclasses import dataclass
 
 from config.constants.gateway import ROTATE_SESSION
 from gateway.core.middleware.identity_policy import (
+    attempt_pairing,
     load_identity_policy,
+    with_env_allowlist,
 )
 from integrations.messaging_security import (
     AuthorizationResult,
@@ -14,7 +16,6 @@ from integrations.messaging_security import (
     MessagingPlatform,
     audit_log_inbound_message,
     authorize_inbound_message,
-    complete_pairing,
     message_hash,
 )
 
@@ -58,17 +59,6 @@ def _audit(
     )
 
 
-def _merge_env_allowlist(
-    policy: MessagingIdentityPolicy,
-    env_allowed_user_ids: list[str],
-) -> MessagingIdentityPolicy:
-    if env_allowed_user_ids and not policy.allowed_user_ids:
-        policy.allowed_user_ids = list(env_allowed_user_ids)
-        policy.inbound_enabled = True
-        policy._invalidate_allowed_user_id_cache()
-    return policy
-
-
 def enforce_inbound_discord_message_security(
     *,
     user_id: str,
@@ -85,8 +75,8 @@ def enforce_inbound_discord_message_security(
     anyone sharing a server with the bot can DM it, so an open-DM mode would
     let arbitrary users consume credits and reach agent turns.
     """
-    _record, policy = load_identity_policy(_PLATFORM)
-    policy = _merge_env_allowlist(policy, env_allowed_user_ids)
+    _record, stored = load_identity_policy(_PLATFORM)
+    policy = with_env_allowlist(stored, env_allowed_user_ids)
     open_guild_applies = allow_open_guild and is_guild_message
 
     stripped = text.strip()
@@ -94,13 +84,13 @@ def enforce_inbound_discord_message_security(
 
     if lower.startswith("/pair "):
         code = stripped.split(maxsplit=1)[1] if " " in stripped else ""
-        ok, msg = complete_pairing(policy=policy, user_id=user_id, code=code)
+        ok, msg, updated = attempt_pairing(stored, user_id=user_id, chat_id=channel_id, code=code)
         _audit(user_id=user_id, channel_id=channel_id, text=text, authorized=ok, reason=msg)
         return DiscordInboundDecision(
             allowed=False,
             reply_text=msg,
-            persist_policy=True,
-            updated_policy=policy,
+            persist_policy=updated is not None,
+            updated_policy=updated,
         )
 
     if lower in {"/help", "/start"}:

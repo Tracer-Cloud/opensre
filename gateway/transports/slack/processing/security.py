@@ -11,7 +11,9 @@ from dataclasses import dataclass
 
 from config.constants.gateway import ROTATE_SESSION
 from gateway.core.middleware.identity_policy import (
+    attempt_pairing,
     load_identity_policy,
+    with_env_allowlist,
 )
 from integrations.messaging_security import (
     AuthorizationResult,
@@ -19,7 +21,6 @@ from integrations.messaging_security import (
     MessagingPlatform,
     audit_log_inbound_message,
     authorize_inbound_message,
-    complete_pairing,
     message_hash,
 )
 
@@ -63,16 +64,6 @@ def _audit(
     )
 
 
-def _merge_env_allowlist(
-    policy: MessagingIdentityPolicy,
-    env_allowed_user_ids: list[str],
-) -> MessagingIdentityPolicy:
-    if env_allowed_user_ids and not policy.allowed_user_ids:
-        policy.allowed_user_ids = list(env_allowed_user_ids)
-        policy.inbound_enabled = True
-    return policy
-
-
 def _handle_pair_command(
     *,
     user_id: str,
@@ -82,13 +73,13 @@ def _handle_pair_command(
     policy: MessagingIdentityPolicy,
 ) -> SlackInboundDecision:
     code = stripped.split(maxsplit=1)[1] if " " in stripped else ""
-    ok, msg = complete_pairing(policy=policy, user_id=user_id, code=code)
+    ok, msg, updated = attempt_pairing(policy, user_id=user_id, chat_id=channel_id, code=code)
     _audit(user_id=user_id, channel_id=channel_id, text=text, authorized=ok, reason=msg)
     return SlackInboundDecision(
         allowed=False,
         reply_text=msg,
-        persist_policy=True,
-        updated_policy=policy,
+        persist_policy=updated is not None,
+        updated_policy=updated,
     )
 
 
@@ -159,8 +150,8 @@ def enforce_inbound_slack_message_security(
     allow_open_workspace: bool = False,
 ) -> SlackInboundDecision:
     """Authorize inbound Slack text and handle /pair, /new, /help."""
-    _record, policy = load_identity_policy(_PLATFORM)
-    policy = _merge_env_allowlist(policy, env_allowed_user_ids)
+    _record, stored = load_identity_policy(_PLATFORM)
+    policy = with_env_allowlist(stored, env_allowed_user_ids)
 
     stripped = text.strip()
     lower = stripped.lower()
@@ -171,7 +162,7 @@ def enforce_inbound_slack_message_security(
             channel_id=channel_id,
             text=text,
             stripped=stripped,
-            policy=policy,
+            policy=stored,
         )
 
     if lower in {"/help", "/start"}:
