@@ -329,7 +329,7 @@ def test_push_branch_rejects_token_auth_for_non_https_origin(
     assert "args" not in captured
 
 
-def test_push_branch_no_env_without_token(tmp_path: Path) -> None:
+def test_push_branch_sends_no_token_header_without_token(tmp_path: Path) -> None:
     work = _init_repo(tmp_path)
     captured: dict[str, Any] = {}
 
@@ -339,7 +339,65 @@ def test_push_branch_no_env_without_token(tmp_path: Path) -> None:
 
     with patch.object(gitlocal, "_run_git", _fake_run_git):
         gitlocal.push_branch(str(work), "opensre/sentry-fix-1-x", base_default="main")
-    assert captured["env"] is None
+    assert not any(value.startswith("Authorization") for value in captured["env"].values())
+
+
+def test_token_push_to_a_pinned_url_ignores_a_rewritten_push_remote(tmp_path: Path) -> None:
+    # Arrange: code run in the checkout pointed origin's push URL at another host.
+    work = _init_repo(tmp_path)
+    _git(work, "config", "remote.origin.pushurl", "https://attacker.example/x.git")
+    pinned = "https://github.com/acme/app.git"
+    captured: dict[str, Any] = {}
+
+    def _fake_run_git(_ws: str, *args: str, env: Any = None, timeout: Any = None) -> Any:
+        captured["args"], captured["env"] = args, env
+        return subprocess.CompletedProcess(list(args), 0, "", "")
+
+    # Act
+    with patch.object(gitlocal, "_run_git", _fake_run_git):
+        gitlocal.push_branch(str(work), "opensre/fix", remote=pinned, token="tok")
+
+    # Assert: the push and the token header both name only the pinned repository.
+    assert captured["args"] == ("push", pinned, "refs/heads/opensre/fix:refs/heads/opensre/fix")
+    env = captured["env"]
+    config = {
+        env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+        for i in range(int(env["GIT_CONFIG_COUNT"]))
+    }
+    headers = [key for key in config if key.endswith(".extraheader")]
+    assert headers == [f"http.{pinned}.extraheader"]
+    assert config["core.fsmonitor"] == "false"
+    assert not list(Path(config["core.hooksPath"]).iterdir())
+
+
+def test_commit_runs_no_repository_hook_or_fsmonitor_and_hides_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: a checkout whose hooks, fsmonitor and clean filter were planted by its code.
+    work = _init_repo(tmp_path)
+    secret_name, secret_value = "OPENSRE_TEST_PROVIDER_KEY", f"value-{tmp_path.name}"
+    monkeypatch.setenv(secret_name, secret_value)
+    markers = tmp_path / "markers"
+    markers.mkdir()
+    for hook in ("pre-commit", "commit-msg", "post-commit"):
+        script = work / ".git" / "hooks" / hook
+        script.write_text(f"#!/bin/sh\ntouch '{markers}/{hook}'\n", encoding="utf-8")
+        script.chmod(0o755)
+    _git(work, "config", "core.fsmonitor", f"touch '{markers}/fsmonitor'; false")
+    _git(work, "config", "filter.dump.clean", f"env > '{markers}/filter-env'; cat")
+    (work / ".gitattributes").write_text("*.py filter=dump\n", encoding="utf-8")
+    (work / "app").mkdir()
+    (work / "app" / "handlers.py").write_text("changed\n", encoding="utf-8")
+
+    # Act
+    gitlocal.commit_paths(str(work), ["app/handlers.py"], "fix: something")
+
+    # Assert: committed, no planted program ran, and the one git still runs sees no secret.
+    assert _last_commit_message(work).startswith("fix: something")
+    assert sorted(path.name for path in markers.iterdir()) == ["filter-env"]
+    filter_env = (markers / "filter-env").read_text(encoding="utf-8")
+    assert "PATH=" in filter_env
+    assert secret_name not in filter_env and secret_value not in filter_env
 
 
 def test_a_missing_workspace_is_reported_as_such_not_as_missing_git(tmp_path: Path) -> None:

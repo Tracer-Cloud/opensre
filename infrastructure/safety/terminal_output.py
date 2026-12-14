@@ -36,6 +36,21 @@ def strip_terminal_controls(text: str, *, keep_whitespace: bool = False) -> str:
     return "".join(ch for ch in text if not _drop(ch))
 
 
+def escape_terminal_controls(text: str) -> str:
+    """Return ``text`` with every C0/C1 control or DEL shown as a visible ``\\xNN`` escape.
+
+    For text a person must read exactly before approving it, such as a command:
+    removing a control would hide that one was there, so ESC becomes the four
+    characters ``\\x1b`` instead. LF and Tab are kept as layout.
+    """
+    return "".join(
+        f"\\x{ord(ch):02x}"
+        if ch not in _KEEP_WHITESPACE and (ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F)
+        else ch
+        for ch in text
+    )
+
+
 def strip_non_style_escapes(text: str) -> str:
     """Return ``text`` with colour and style sequences kept and every other control gone.
 
@@ -56,4 +71,4 @@ def strip_non_style_escapes(text: str) -> str:
     return "".join(kept)
 
 
-__all__ = ["strip_non_style_escapes", "strip_terminal_controls"]
+__all__ = ["escape_terminal_controls", "strip_non_style_escapes", "strip_terminal_controls"]

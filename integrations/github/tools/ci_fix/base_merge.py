@@ -30,6 +30,7 @@ from integrations.git import (
     resolution_lines,
     unresolved_conflicts,
 )
+from integrations.github.git_remote import authenticated_remote
 from integrations.github.tools.ci_fix.context import CiFixContext
 from integrations.github.tools.ci_fix.errors import (
     ERR_MERGE_CONFLICT,
@@ -65,7 +66,12 @@ def base_has_new_commits(workspace: str, ctx: CiFixContext, *, token: str | None
     GitHub only reports after the push.
     """
     try:
-        fetch_remote_branch(workspace, ctx.base_branch, token=token)
+        fetch_remote_branch(
+            workspace,
+            ctx.base_branch,
+            source=authenticated_remote(ctx.owner, ctx.repo, token),
+            token=token,
+        )
         return not is_ancestor(workspace, f"origin/{ctx.base_branch}", "HEAD")
     except GitCommandError as exc:
         raise GitHubCiFixError(exc.kind, exc.message, branch_name=ctx.head_branch) from exc
@@ -91,7 +97,12 @@ def merge_base_into_head(
     """
     base_ref = f"origin/{ctx.base_branch}"
     try:
-        fetch_remote_branch(workspace, ctx.base_branch, token=token)
+        fetch_remote_branch(
+            workspace,
+            ctx.base_branch,
+            source=authenticated_remote(ctx.owner, ctx.repo, token),
+            token=token,
+        )
         if merge_ref(
             workspace,
             base_ref,

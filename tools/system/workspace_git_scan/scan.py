@@ -14,7 +14,7 @@ from enum import StrEnum
 from functools import partial
 from pathlib import Path
 
-from config.constants.git import GIT_OPTIONAL_LOCKS_ENV, GIT_TERMINAL_PROMPT_ENV
+from infrastructure.safety.git_subprocess import git_read_env
 from tools.system.workspace_git_scan.git_files import common_git_dir, configured_origin
 
 _SKIP_DIR_NAMES = frozenset(
@@ -479,8 +479,7 @@ def _has_workflows(repo_dir: Path) -> bool:
 def _git(repo_dir: Path, *args: str) -> str:
     """Unstripped output of one read-only git call, or ``""`` when it fails or times out.
 
-    git never reads the terminal, never prompts for credentials and never takes
-    the optional index lock, so ``git status`` leaves ``.git/index`` untouched.
+    ``git_read_env``: no prompt, no index lock, no program the repository's config names.
     """
     try:
         result = subprocess.run(
@@ -489,7 +488,7 @@ def _git(repo_dir: Path, *args: str) -> str:
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            env={**os.environ, GIT_TERMINAL_PROMPT_ENV: "0", GIT_OPTIONAL_LOCKS_ENV: "0"},
+            env=git_read_env(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )

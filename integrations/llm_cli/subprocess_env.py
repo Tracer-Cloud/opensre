@@ -1,8 +1,8 @@
 """Filtered environment for spawning LLM CLI subprocesses.
 
-Only keys needed for binary resolution, locale, proxies, TLS, and adapter-specific
-prefixes are forwarded from ``os.environ``. Adapter implementations merge their
-own overrides (for example explicit API keys for that CLI only).
+Only keys needed for binary resolution, locale, proxies, and TLS are forwarded from
+``os.environ``. Adapter implementations merge their own overrides (their vendor's
+prefixed variables and API keys, for that CLI only).
 """
 
 from __future__ import annotations
@@ -48,36 +48,12 @@ _SAFE_SUBPROCESS_ENV_KEYS = frozenset(
         "XDG_STATE_HOME",
     }
 )
-_SAFE_SUBPROCESS_ENV_PREFIXES = (
-    "LC_",
-    "CODEX_",
-    "CURSOR_",
-    "CLAUDE_",
-    "GEMINI_",
-    "GOOGLE_",
-    # ``ANTIGRAVITY_*`` currently only carries non-secret config
-    # (``ANTIGRAVITY_CLI_BIN`` path, ``ANTIGRAVITY_CLI_TIMEOUT_SECONDS``
-    # numeric). If Google ever ships a secret-bearing env (e.g.
-    # ``ANTIGRAVITY_API_KEY``), revisit this — a blanket prefix would
-    # leak the secret into every other CLI subprocess. Mirror the
-    # COPILOT_ pattern below if that happens.
-    "ANTIGRAVITY_",
-    "OPENCODE_",
-    "KIMI_",
-    # Pi CLI (pi.dev) non-secret config vars (e.g. ``PI_CODING_AGENT_DIR``,
-    # ``PI_BIN``, ``PI_MODEL``). Pi's per-provider API keys
-    # are NOT ``PI_``-prefixed (they are ``ANTHROPIC_API_KEY`` etc.) and are
-    # forwarded only via the Pi adapter's ``CLIInvocation.env`` — see
-    # ``PI_PROVIDER_ENV_KEYS`` in ``env_overrides.py`` — so this prefix carries
-    # no secrets.
-    "PI_",
-    # NOTE: deliberately NO ``COPILOT_`` entry. ``COPILOT_GITHUB_TOKEN`` is a
-    # GitHub PAT; if we forwarded it via this prefix allowlist it would leak
-    # into every other CLI subprocess (Codex, Kimi, Claude Code, etc.). All
-    # Copilot envs (config + credentials) flow through ``CLIInvocation.env``
-    # built by ``CopilotAdapter.build`` so they only reach the Copilot
-    # subprocess. See ``env_overrides.py`` for the COPILOT_*_ENV_KEYS tuples.
-)
+# Only locale settings are shared. Vendor prefixes (``CLAUDE_``, ``GEMINI_``,
+# ``CURSOR_``, ...) carry API keys and OAuth tokens, so each adapter forwards its
+# own through ``CLIInvocation.env`` (``prefixed_env_values`` with the
+# ``*_CLI_ENV_PREFIXES`` tuples in ``env_overrides.py``); one CLI never sees
+# another vendor's credentials.
+_SAFE_SUBPROCESS_ENV_PREFIXES = ("LC_",)
 
 
 def build_cli_subprocess_env(overrides: dict[str, str] | None) -> dict[str, str]:

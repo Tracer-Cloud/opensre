@@ -27,6 +27,7 @@ from config.constants.repl_autonomy import DEFAULT_AUTO_LEVEL
 from core.agent_harness.spi.session_state import trust_mode_enabled
 from infrastructure.analytics.capture import capture_repl_execution_policy_decision
 from infrastructure.analytics.provider import Properties
+from infrastructure.safety.terminal_output import escape_terminal_controls
 from infrastructure.terminal.theme import DIM, HIGHLIGHT, SECONDARY, TEXT, WARNING
 from tools.interactive_shell.shared import (
     ConfirmationOutcome,
@@ -69,7 +70,9 @@ def _render_command_to_approve(
     """Approval card: header with the risk level (shell only), command, and impact.
 
     ``risk`` is ``None`` for non-shell actions (slash commands, tools), which get
-    a plain "needs confirmation" header instead of a risk grade.
+    a plain "needs confirmation" header instead of a risk grade. Control
+    characters in the model-written text are shown as escapes, so a sequence
+    such as conceal cannot hide part of the command being approved.
     """
     header = Text()
     header.append("Command to approve", style=str(HIGHLIGHT))
@@ -85,13 +88,18 @@ def _render_command_to_approve(
     if summary and not action_already_listed:
         child = Text()
         child.append("↳ ", style=str(DIM))
-        child.append(summary, style=str(TEXT))
+        child.append(escape_terminal_controls(summary), style=str(TEXT))
         console.print(child)
     why_line = Text()
     why_line.append("Why this needs approval: ", style=str(DIM))
-    why_line.append(why, style=str(SECONDARY))
+    why_line.append(escape_terminal_controls(why), style=str(SECONDARY))
     console.print(why_line)
     console.print()
+
+
+def _shown(text: str) -> str:
+    """Model-written *text* safe to embed in Rich markup and visible control by control."""
+    return escape(escape_terminal_controls(text))
 
 
 def _emit_decision(
@@ -153,9 +161,9 @@ def execution_allowed(
             trust_mode=trust_mode,
             reason=plan.analytics_reason,
         )
-        console.print(f"[{WARNING}]Action blocked:[/] {escape(result.reason or 'not allowed')}")
+        console.print(f"[{WARNING}]Action blocked:[/] {_shown(result.reason or 'not allowed')}")
         if result.hint:
-            console.print(f"[{DIM}]{escape(result.hint)}[/]")
+            console.print(f"[{DIM}]{_shown(result.hint)}[/]")
         return False
 
     if plan.outcome == ConfirmationOutcome.ALLOW:
@@ -180,7 +188,7 @@ def execution_allowed(
             f"[{WARNING}]confirmation required but stdin is not a TTY; "
             f"enable trust mode with[/] [bold]/trust[/bold] [{WARNING}]or rerun in a terminal.[/]"
         )
-        console.print(f"[{DIM}]{escape(action_summary)}[/]")
+        console.print(f"[{DIM}]{_shown(action_summary)}[/]")
         return False
 
     # NEEDS_CONFIRMATION

@@ -66,9 +66,27 @@ _GIT_READ_SUBCOMMANDS = frozenset(
 )
 #: Options that make an otherwise read-only program write a file or run another program.
 _WRITING_OPTIONS: dict[str, tuple[str, ...]] = {
-    "git": ("--output", "-O", "--open-files-in-pager"),
     "rg": ("--pre",),
 }
+#: ``git`` long options, after the subcommand, that write a file or run a program.
+#: git accepts any unambiguous abbreviation, so a prefix of one of these counts too.
+_GIT_WRITING_LONG_OPTIONS = (
+    "--output",
+    "--open-files-in-pager",
+    "--upload-pack",
+    # ``ls-remote`` keeps ``--exec`` as a hidden alias of ``--upload-pack``.
+    "--exec",
+    "--ext-diff",
+    "--filters",
+    "--textconv",
+)
+#: Shortest abbreviation treated as one of the options above.
+_GIT_MIN_ABBREVIATION = 5
+#: Real options that are also prefixes of a writing option (``diff --text`` is ``-a``).
+_GIT_EXACT_READ_OPTIONS = frozenset({"--text"})
+#: Short ``git`` flags that run a program: ``grep -O`` opens a pager, ``ls-remote -u``
+#: names the upload-pack. A bundle such as ``-nO`` carries them too.
+_GIT_WRITING_SHORT_FLAGS: dict[str, str] = {"grep": "O", "ls-remote": "u"}
 #: ``git`` options allowed before the subcommand; any other (``-c``, ``--exec-path``)
 #: can make git run a configured program.
 _GIT_GLOBAL_FLAGS = frozenset({"--no-pager", "-P"})
@@ -79,8 +97,8 @@ _WRITE_OR_SUBSTITUTE = (">", "`", "$(", "<(")
 _ENV_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 
 
-def _git_subcommand(args: list[str]) -> str:
-    """The subcommand after ``git``'s own options; "" when an option could run a program."""
+def _git_only_reads(args: list[str]) -> bool:
+    """Whether ``git <args>`` runs a read-only subcommand with no option that writes or runs."""
     index = 0
     while index < len(args):
         token = args[index]
@@ -89,10 +107,27 @@ def _git_subcommand(args: list[str]) -> str:
         elif token in _GIT_GLOBAL_FLAGS:
             index += 1
         elif token.startswith("-"):
-            return ""
+            return False
         else:
-            return token
-    return ""
+            break
+    else:
+        return False
+    subcommand, options = args[index], args[index + 1 :]
+    if subcommand not in _GIT_READ_SUBCOMMANDS:
+        return False
+    short_flags = _GIT_WRITING_SHORT_FLAGS.get(subcommand, "")
+    return not any(_git_option_writes(option, short_flags) for option in options)
+
+
+def _git_option_writes(option: str, short_flags: str) -> bool:
+    if option.startswith("--"):
+        name = option.split("=", 1)[0]
+        if name in _GIT_EXACT_READ_OPTIONS or len(name) < _GIT_MIN_ABBREVIATION:
+            return False
+        return any(writing.startswith(name) for writing in _GIT_WRITING_LONG_OPTIONS)
+    if option.startswith("-") and len(option) > 1:
+        return any(flag in option[1:] for flag in short_flags)
+    return False
 
 
 def _segment_only_reads(segment: str) -> bool:
@@ -107,7 +142,7 @@ def _segment_only_reads(segment: str) -> bool:
     if any(token.startswith(writing) for token in tokens[1:]):
         return False
     if program == "git":
-        return _git_subcommand(tokens[1:]) in _GIT_READ_SUBCOMMANDS
+        return _git_only_reads(tokens[1:])
     return program in _READ_PROGRAMS
 
 

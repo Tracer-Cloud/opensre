@@ -38,6 +38,7 @@ from integrations.llm_cli.constants import (
 from integrations.llm_cli.constants import (
     MIN_EXEC_TIMEOUT_SEC as _MIN_EXEC_TIMEOUT_SEC,
 )
+from integrations.llm_cli.env_overrides import GEMINI_CLI_ENV_PREFIXES, prefixed_env_values
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
 from integrations.llm_cli.semver_utils import parse_semver_three_part
@@ -64,7 +65,8 @@ def _resolve_exec_timeout_seconds() -> float:
 
 def _gemini_auth_env_overrides() -> dict[str, str]:
     """Build Gemini subprocess auth/config overrides used by probe and invoke."""
-    env: dict[str, str] = {"NO_COLOR": "1"}
+    env = prefixed_env_values(GEMINI_CLI_ENV_PREFIXES)
+    env["NO_COLOR"] = "1"
     keys = (
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",

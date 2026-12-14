@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 from integrations.llm_cli.antigravity_cli import (
     _PROBE_TIMEOUT_SEC,
     AntigravityCLIAdapter,
+    _antigravity_auth_env_overrides,
     _fallback_antigravity_cli_paths,
     _resolve_exec_timeout_seconds,
 )
@@ -321,7 +322,7 @@ def test_antigravity_prefix_forwarded_to_subprocess() -> None:
         },
         clear=False,
     ):
-        env = build_cli_subprocess_env(None)
+        env = build_cli_subprocess_env(_antigravity_auth_env_overrides())
 
     assert env["ANTIGRAVITY_CLI_BIN"] == "/usr/bin/agy"
     assert env["ANTIGRAVITY_CLI_TIMEOUT_SECONDS"] == "240"
@@ -356,7 +357,7 @@ def test_detect_auth_probe_uses_filtered_subprocess_env(
 
 
 def test_antigravity_cli_model_forwarded_to_subprocess() -> None:
-    """ANTIGRAVITY_CLI_MODEL must reach CLI subprocesses via the safe-prefix allowlist."""
+    """ANTIGRAVITY_CLI_MODEL must reach the agy subprocess via the adapter's own env."""
     with patch.dict(
         os.environ,
         {
@@ -364,7 +365,7 @@ def test_antigravity_cli_model_forwarded_to_subprocess() -> None:
         },
         clear=False,
     ):
-        env = build_cli_subprocess_env(None)
+        env = build_cli_subprocess_env(_antigravity_auth_env_overrides())
 
     assert env["ANTIGRAVITY_CLI_MODEL"] == "gemini-3.5-flash"
 

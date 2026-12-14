@@ -42,7 +42,12 @@ from integrations.llm_cli.binary_resolver import (
     resolve_cli_binary,
 )
 from integrations.llm_cli.codex import CodexAdapter, hosted_provider_overrides
-from integrations.llm_cli.env_overrides import OPENAI_PLATFORM_ENV_KEYS, nonempty_env_values
+from integrations.llm_cli.env_overrides import (
+    CODEX_CLI_ENV_PREFIXES,
+    OPENAI_PLATFORM_ENV_KEYS,
+    nonempty_env_values,
+    prefixed_env_values,
+)
 from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
 
 _INSTALL_HINT = "npm i -g @openai/codex"
@@ -70,7 +75,8 @@ def _resolve_binary() -> str | None:
 def _subprocess_env(
     hosted: dict[str, str] | None, *, codex_home: str | None = None
 ) -> dict[str, str]:
-    env: dict[str, str] = {"NO_COLOR": "1"}
+    env = prefixed_env_values(CODEX_CLI_ENV_PREFIXES)
+    env["NO_COLOR"] = "1"
     if hosted is not None:
         # Hosted credentials replace local OpenAI keys so a signed-in session
         # cannot silently bill a different provider account.

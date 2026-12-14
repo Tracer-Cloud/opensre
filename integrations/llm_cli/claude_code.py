@@ -54,7 +54,9 @@ from integrations.llm_cli.constants import (
 )
 from integrations.llm_cli.env_overrides import (
     ANTHROPIC_CLI_ENV_KEYS,
+    CLAUDE_CLI_ENV_PREFIXES,
     nonempty_env_values,
+    prefixed_env_values,
 )
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
@@ -79,7 +81,8 @@ def _resolve_exec_timeout_seconds() -> float:
 
 def _anthropic_env_overrides() -> dict[str, str]:
     """Build Claude subprocess auth/config overrides used by probe and invoke."""
-    env: dict[str, str] = {"NO_COLOR": "1"}
+    env = prefixed_env_values(CLAUDE_CLI_ENV_PREFIXES)
+    env["NO_COLOR"] = "1"
     env.update(nonempty_env_values(ANTHROPIC_CLI_ENV_KEYS))
     return env
 

@@ -27,6 +27,11 @@ from config.constants.git import (
 )
 from config.constants.github import GITHUB_TOKEN_CHECKLIST
 from infrastructure.process.turn_capacity import HEAVY_WORK_BUSY_MESSAGE, heavy_work_slot
+from infrastructure.safety.git_subprocess import (
+    git_subprocess_env,
+    git_write_safety_config,
+    with_git_config,
+)
 from integrations.git.errors import (
     BRANCH_FAILED,
     COMMIT_FAILED,
@@ -48,6 +53,14 @@ _GIT_CLONE_TIMEOUT_SEC = 120
 _REMOTE_TIMEOUT_SEC = 15
 # Branch names we refuse to create or push to, on top of the resolved default.
 _PROTECTED_BRANCHES = frozenset({"main", "master", "develop", "trunk"})
+# Read by credential helpers such as ``gh auth git-credential`` when a push carries
+# no token of its own and relies on the machine's git credentials.
+_CREDENTIAL_HELPER_ENV = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+)
 
 
 def _with_opensre_coauthor(message: str) -> str:
@@ -69,10 +82,10 @@ def _opensre_author_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
         "GIT_COMMITTER_NAME": OPENSRE_COMMIT_COAUTHOR_NAME,
         "GIT_COMMITTER_EMAIL": OPENSRE_COMMIT_COAUTHOR_EMAIL,
     }
-    return {**(env if env is not None else os.environ), **identity}
+    return {**(env if env is not None else git_subprocess_env()), **identity}
 
 
-def _content_commit_env(workspace: str) -> dict[str, str] | None:
+def _content_commit_env(workspace: str) -> dict[str, str]:
     """The environment for a content commit: the OpenSRE Agent identity where git has none.
 
     A person's checkout keeps that person as author, with the co-author trailer,
@@ -87,7 +100,7 @@ def _content_commit_env(workspace: str) -> dict[str, str] | None:
             given = os.environ.get(f"GIT_{role}_{field.upper()}", "").strip()
             if not given and not configured[field]:
                 return _opensre_author_env()
-    return None
+    return git_subprocess_env()
 
 
 def _configured_git_value(workspace: str, key: str) -> str:
@@ -121,6 +134,31 @@ def _run_git(
         raise GitCommandError(
             GIT_UNAVAILABLE, f"git command timed out after {timeout:.0f}s."
         ) from exc
+
+
+def _run_own_git(
+    workspace: str, *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run a git call that commits or pushes for OpenSRE, safe in a checkout others wrote to.
+
+    No repository hook or fsmonitor program runs, and git gets *env* or else only
+    the environment it needs (``git_subprocess_env``).
+    """
+    base = env if env is not None else git_subprocess_env()
+    return _run_git(workspace, *args, env=with_git_config(base, git_write_safety_config()))
+
+
+def _auth_base(workspace: str, remote: str, *, push: bool = False) -> str:
+    """Where a token may be sent for *remote*: the exact HTTPS URL given, else the remote's host.
+
+    A URL pins the destination, so nothing in the checkout's config can redirect
+    the credential to another host or repository.
+    """
+    if _is_url(remote):
+        parsed = urlsplit(remote)
+        https = parsed.scheme == "https" and parsed.hostname
+        return remote if https and not parsed.username and not parsed.password else ""
+    return _remote_https_base(workspace, remote, push=push)
 
 
 def _remote_https_base(workspace: str, remote: str = "origin", *, push: bool = False) -> str:
@@ -165,18 +203,8 @@ def _token_auth_env(token: str, base_url: str) -> dict[str, str]:
             "unsupported_auth_transport", "App token authentication requires an HTTPS remote."
         )
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    env = dict(os.environ)
-    env[GIT_ALLOW_PROTOCOL_ENV] = "https"
-    # Append at the next free index rather than clobbering an existing
-    # GIT_CONFIG_COUNT / GIT_CONFIG_KEY_* the caller may already rely on.
-    try:
-        count = int(env.get("GIT_CONFIG_COUNT", "0") or "0")
-    except ValueError:
-        count = 0
-    env[f"GIT_CONFIG_KEY_{count}"] = f"http.{base_url}.extraheader"
-    env[f"GIT_CONFIG_VALUE_{count}"] = f"Authorization: Basic {basic}"
-    env["GIT_CONFIG_COUNT"] = str(count + 1)
-    return env
+    env = git_subprocess_env({GIT_ALLOW_PROTOCOL_ENV: "https"})
+    return with_git_config(env, {f"http.{base_url}.extraheader": f"Authorization: Basic {basic}"})
 
 
 def is_git_repo(workspace: str) -> bool:
@@ -230,20 +258,19 @@ def current_branch(workspace: str) -> str:
     return "" if branch in ("", "HEAD") else branch
 
 
-def _remote_default_branch(workspace: str, token: str | None) -> str:
+def _remote_default_branch(workspace: str, token: str | None, remote: str) -> str:
     """The remote's default branch via ``ls-remote --symref`` (authoritative).
 
     Bounded by a short timeout and returns "" on any failure/timeout, so a slow or
     unreachable remote never stalls or aborts the caller — they fall back locally.
     """
-    base = _remote_https_base(workspace, "origin")
-    env = _token_auth_env(token, base) if token else None
+    env = _token_auth_env(token, _auth_base(workspace, remote)) if token else None
     try:
         result = _run_git(
             workspace,
             "ls-remote",
             "--symref",
-            "origin",
+            remote,
             "HEAD",
             env=env,
             timeout=_REMOTE_TIMEOUT_SEC,
@@ -261,18 +288,19 @@ def _remote_default_branch(workspace: str, token: str | None) -> str:
     return ""
 
 
-def default_branch(workspace: str, *, token: str | None = None) -> str:
+def default_branch(workspace: str, *, token: str | None = None, remote: str = "origin") -> str:
     """Resolve the repo's default branch (the usual PR base), or "" if unknown.
 
     Prefers the local ``origin/HEAD`` pointer; if it isn't configured (common on
     fresh clones), asks the remote directly. Returns "" when neither is available
     (e.g. offline) rather than guessing the current branch — callers must decide
-    what to do so a PR never silently targets the wrong base.
+    what to do so a PR never silently targets the wrong base. The remote is asked
+    through *remote*: a remote name, or an HTTPS URL that pins where the token goes.
     """
     result = _run_git(workspace, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     if result.returncode == 0 and result.stdout.strip():
         return result.stdout.strip().removeprefix("origin/")
-    return _remote_default_branch(workspace, token)
+    return _remote_default_branch(workspace, token, remote)
 
 
 def short_head(workspace: str) -> str:
@@ -422,13 +450,13 @@ def _add_paths(workspace: str, paths: Sequence[str]) -> str:
     files still go through ``git add -A``, so an ignored new file fails here
     instead of being committed.
     """
-    listed = _run_git(workspace, "ls-files", "-z", "--", *paths)
+    listed = _run_own_git(workspace, "ls-files", "-z", "--", *paths)
     indexed = {path for path in listed.stdout.split("\0") if path}
     tracked = [path for path in paths if path in indexed]
     new = [path for path in paths if path not in indexed]
     for flag, group in (("-u", tracked), ("-A", new)):
         if group:
-            result = _run_git(workspace, "add", flag, "--", *group)
+            result = _run_own_git(workspace, "add", flag, "--", *group)
             if result.returncode != 0:
                 return result.stderr.strip()
     return ""
@@ -459,7 +487,7 @@ def commit_paths(
         if error:
             raise GitCommandError(COMMIT_FAILED, f"git add failed: {error}")
 
-    commit = _run_git(
+    commit = _run_own_git(
         workspace,
         "commit",
         "--only",
@@ -512,8 +540,13 @@ def push_head_to_upstream(workspace: str, *, token: str | None = None) -> str:
         if _is_url(destination)
         else _remote_https_base(workspace, destination, push=True)
     )
-    env = _token_auth_env(token, base) if token else None
-    result = _run_git(workspace, "push", destination, f"HEAD:refs/heads/{remote_branch}", env=env)
+    result = _run_own_git(
+        workspace,
+        "push",
+        destination,
+        f"HEAD:refs/heads/{remote_branch}",
+        env=_push_env(token, base),
+    )
     if result.returncode != 0:
         raise GitCommandError(PUSH_FAILED, push_failure_message(label, result.stderr, base))
     return label
@@ -526,6 +559,13 @@ _PUSH_DENIED_HINTS = {
         "The GitHub credential is not allowed to push to this repository. " + GITHUB_TOKEN_CHECKLIST
     ),
 }
+
+
+def _push_env(token: str | None, base: str) -> dict[str, str]:
+    """Environment of a push: the token header when given, else the machine's credential setup."""
+    if token:
+        return _token_auth_env(token, base)
+    return git_subprocess_env(inherit=_CREDENTIAL_HELPER_ENV)
 
 
 def push_failure_message(label: str, stderr: str, https_base: str) -> str:
@@ -603,19 +643,24 @@ def push_branch(
     base_default: str = "",
     token: str | None = None,
 ) -> None:
-    """Push *branch* to *remote* with upstream tracking. Never force, never base branch.
+    """Push *branch* to *remote*. Never force, never base branch.
 
-    When *token* is given and *remote* is an HTTPS URL, the push authenticates with
-    that token (via an ephemeral, host-scoped HTTP header) instead of the machine's
-    cached git credentials. Explicit token authentication rejects other transports.
+    *remote* is a remote name, whose branch then tracks the pushed one, or an
+    HTTPS URL that pins the destination: the token header is scoped to exactly
+    that URL and no upstream is recorded. When *token* is given the push
+    authenticates with it (an ephemeral HTTP header) instead of the machine's
+    cached git credentials; token authentication rejects other transports.
     """
     assert_not_protected(branch, protected_extra=base_default)
-    base = _remote_https_base(workspace, remote, push=True)
-    env = _token_auth_env(token, base) if token else None
-    result = _run_git(workspace, "push", "--set-upstream", remote, branch, env=env)
+    base = _auth_base(workspace, remote, push=True)
+    tracking = () if _is_url(remote) else ("--set-upstream",)
+    ref = f"refs/heads/{branch}"
+    result = _run_own_git(
+        workspace, "push", *tracking, remote, f"{ref}:{ref}", env=_push_env(token, base)
+    )
     if result.returncode != 0:
         raise GitCommandError(
-            PUSH_FAILED, push_failure_message(f"{remote}/{branch}", result.stderr, base)
+            PUSH_FAILED, push_failure_message(_push_label(remote, branch), result.stderr, base)
         )
 
 
@@ -639,17 +684,16 @@ def push_base_branch(
     The only push allowed to land on a protected branch: reserve it for a user's
     explicit request to skip the pull request. Raises ``PUSH_RULE_REJECTED`` when a
     remote branch rule refuses the push and ``PUSH_STALE`` when the remote branch
-    moved past the local one.
+    moved past the local one. *remote* may be an HTTPS URL, as for ``push_branch``.
     """
     name = branch.strip()
     if not name or current_branch(workspace) != name:
         raise GitCommandError(
             BRANCH_FAILED, f"Refusing to push '{name or '(empty)'}': it is not checked out."
         )
-    base = _remote_https_base(workspace, remote, push=True)
-    env = _token_auth_env(token, base) if token else None
+    base = _auth_base(workspace, remote, push=True)
     ref = f"refs/heads/{name}"
-    result = _run_git(workspace, "push", remote, f"{ref}:{ref}", env=env)
+    result = _run_own_git(workspace, "push", remote, f"{ref}:{ref}", env=_push_env(token, base))
     if result.returncode == 0:
         return
     detail = result.stderr.lower()
@@ -658,4 +702,6 @@ def push_base_branch(
         kind = PUSH_RULE_REJECTED
     elif any(marker in detail for marker in _PUSH_STALE_MARKERS):
         kind = PUSH_STALE
-    raise GitCommandError(kind, push_failure_message(f"{remote}/{name}", result.stderr, base))
+    raise GitCommandError(
+        kind, push_failure_message(_push_label(remote, name), result.stderr, base)
+    )

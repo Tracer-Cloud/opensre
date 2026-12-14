@@ -84,9 +84,8 @@ COPILOT_CLI_ENV_KEYS: Final[tuple[str, ...]] = (
 # Pi CLI (pi.dev) is bring-your-own-key across ~30 providers; it reads a
 # per-provider API-key env var (see https://pi.dev/docs/latest/providers).
 # These are secrets, so — like the Grok/Copilot tuples above — they are
-# forwarded *exclusively* via the Pi adapter's ``CLIInvocation.env`` and are
-# NOT covered by the ``PI_`` entry in ``_SAFE_SUBPROCESS_ENV_PREFIXES`` (that
-# prefix only carries Pi's own non-secret ``PI_*`` config vars). Keep this list
+# forwarded *exclusively* via the Pi adapter's ``CLIInvocation.env`` alongside
+# Pi's own ``PI_*`` config vars (``PI_CLI_ENV_PREFIXES``). Keep this list
 # aligned with Pi's provider catalog when it adds providers.
 PI_PROVIDER_ENV_KEYS: Final[tuple[str, ...]] = (
     "ANTHROPIC_API_KEY",
@@ -117,6 +116,29 @@ PI_PROVIDER_ENV_KEYS: Final[tuple[str, ...]] = (
     "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
     "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
 )
+
+
+# Vendor-prefixed variables (config and credentials alike) each adapter forwards
+# to its own subprocess only, via ``prefixed_env_values``. Never add these to the
+# shared ``_SAFE_SUBPROCESS_ENV_PREFIXES``: ``GEMINI_API_KEY``, ``CURSOR_API_KEY``,
+# ``CLAUDE_CODE_OAUTH_TOKEN`` and the like would reach every other CLI.
+CODEX_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("CODEX_",)
+CURSOR_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("CURSOR_",)
+CLAUDE_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("CLAUDE_",)
+GEMINI_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("GEMINI_", "GOOGLE_")
+ANTIGRAVITY_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("ANTIGRAVITY_", "GEMINI_", "GOOGLE_")
+OPENCODE_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("OPENCODE_",)
+KIMI_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("KIMI_",)
+PI_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("PI_",)
+
+
+def prefixed_env_values(prefixes: tuple[str, ...]) -> dict[str, str]:
+    """Return every non-blank ``os.environ`` entry whose name starts with one of *prefixes*."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key.startswith(prefixes) and value.strip()
+    }
 
 
 def nonempty_env_values(keys: tuple[str, ...]) -> dict[str, str]:

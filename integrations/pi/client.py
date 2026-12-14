@@ -35,7 +35,12 @@ from integrations.llm_cli.binary_resolver import (
     default_cli_fallback_paths,
     resolve_cli_binary,
 )
-from integrations.llm_cli.env_overrides import PI_PROVIDER_ENV_KEYS, nonempty_env_values
+from integrations.llm_cli.env_overrides import (
+    PI_CLI_ENV_PREFIXES,
+    PI_PROVIDER_ENV_KEYS,
+    nonempty_env_values,
+    prefixed_env_values,
+)
 from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
 
 _MAX_DIFF_CHARS = 20000
@@ -65,8 +70,9 @@ def _resolve_pi_binary() -> str | None:
 
 
 def _pi_subprocess_env() -> dict[str, str]:
-    """Color-free env with BYOK provider keys forwarded to the Pi subprocess."""
-    env: dict[str, str] = {"NO_COLOR": "1"}
+    """Color-free env with ``PI_*`` and BYOK provider keys forwarded to the Pi subprocess."""
+    env = prefixed_env_values(PI_CLI_ENV_PREFIXES)
+    env["NO_COLOR"] = "1"
     env.update(nonempty_env_values(PI_PROVIDER_ENV_KEYS))
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
         val = os.environ.get(key, "").strip()

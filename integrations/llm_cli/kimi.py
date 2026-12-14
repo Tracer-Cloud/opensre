@@ -26,7 +26,11 @@ from integrations.llm_cli.binary_resolver import (
 )
 from integrations.llm_cli.binary_resolver import resolve_cli_binary
 from integrations.llm_cli.constants import DEFAULT_EXEC_TIMEOUT_SEC
-from integrations.llm_cli.env_overrides import nonempty_env_values
+from integrations.llm_cli.env_overrides import (
+    KIMI_CLI_ENV_PREFIXES,
+    nonempty_env_values,
+    prefixed_env_values,
+)
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
 from integrations.llm_cli.semver_utils import parse_semver_three_part
@@ -65,6 +69,11 @@ def _api_key_env_values() -> dict[str, str]:
         return {}
     names = (str(provider.get("api_key_env") or "").strip() for provider in providers)
     return nonempty_env_values(tuple(name for name in names if name))
+
+
+def _kimi_env() -> dict[str, str]:
+    """``KIMI_*`` variables plus the provider key variables, for the Kimi subprocess only."""
+    return {**prefixed_env_values(KIMI_CLI_ENV_PREFIXES), **_api_key_env_values()}
 
 
 def _env_is_set(name: str) -> bool:
@@ -231,7 +240,7 @@ class KimiAdapter:
             proc = subprocess.run(
                 [binary, "login"],
                 check=False,
-                env=build_cli_subprocess_env(_api_key_env_values()),
+                env=build_cli_subprocess_env(_kimi_env()),
             )
         except OSError as exc:
             raise RuntimeError(f"Could not start Kimi Code OAuth login: {exc}") from exc
@@ -258,7 +267,7 @@ class KimiAdapter:
         # prompt only from the option value and works in the process cwd. Its
         # text output decorates the answer, so ask for JSON records.
         argv = [binary, "-p", prompt, "--output-format", "stream-json"]
-        env = _api_key_env_values() or None
+        env = _kimi_env() or None
 
         resolved_model = (model or "").strip()
         if resolved_model:

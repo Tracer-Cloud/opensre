@@ -9,10 +9,11 @@ from dataclasses import dataclass
 from integrations.git.errors import COMMIT_FAILED, MERGE_FAILED, GitCommandError
 from integrations.git.local import (
     _add_paths,
+    _auth_base,
     _content_commit_env,
     _opensre_author_env,
-    _remote_https_base,
     _run_git,
+    _run_own_git,
     _token_auth_env,
     _with_opensre_coauthor,
 )
@@ -34,13 +35,22 @@ class ConflictedPath:
 
 
 def fetch_remote_branch(
-    workspace: str, branch: str, *, remote: str = "origin", token: str | None = None
+    workspace: str,
+    branch: str,
+    *,
+    remote: str = "origin",
+    source: str = "",
+    token: str | None = None,
 ) -> None:
-    """Update ``refs/remotes/<remote>/<branch>`` without touching local branches."""
-    base = _remote_https_base(workspace, remote) if token else ""
-    env = _token_auth_env(token, base) if token else None
+    """Update ``refs/remotes/<remote>/<branch>`` without touching local branches.
+
+    *source* is where to fetch from when it is not *remote* itself: an HTTPS URL
+    there pins where the token goes, whatever the checkout's config says.
+    """
+    source = source or remote
+    env = _token_auth_env(token, _auth_base(workspace, source)) if token else None
     result = _run_git(
-        workspace, "fetch", remote, f"refs/heads/{branch}:refs/remotes/{remote}/{branch}", env=env
+        workspace, "fetch", source, f"refs/heads/{branch}:refs/remotes/{remote}/{branch}", env=env
     )
     if result.returncode != 0:
         raise GitCommandError(
@@ -65,7 +75,7 @@ def merge_ref(
     stopped on content conflicts, leaving the merge in progress for the caller
     to resolve. Any other failure aborts the merge and raises.
     """
-    result = _run_git(
+    result = _run_own_git(
         workspace,
         "merge",
         "--no-ff",
@@ -229,7 +239,7 @@ def commit_merge(workspace: str, *, analytics_workflow: str = "unspecified") -> 
     ``--cleanup=strip`` drops the ``# Conflicts:`` comment block git adds to the
     prepared message, which a non-editor commit would otherwise keep verbatim.
     """
-    result = _run_git(
+    result = _run_own_git(
         workspace, "commit", "--no-edit", "--cleanup=strip", env=_opensre_author_env()
     )
     if result.returncode != 0:
@@ -264,7 +274,7 @@ def is_ancestor(workspace: str, ancestor: str, descendant: str) -> bool:
 
 def rebase_onto(workspace: str, upstream: str) -> bool:
     """Replay HEAD's own commits on top of *upstream*; False, with HEAD restored, on conflict."""
-    result = _run_git(workspace, "rebase", upstream, env=_content_commit_env(workspace))
+    result = _run_own_git(workspace, "rebase", upstream, env=_content_commit_env(workspace))
     if result.returncode == 0:
         return True
     _run_git(workspace, "rebase", "--abort")

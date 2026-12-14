@@ -133,12 +133,6 @@ def test_ci_repair_from_an_unrelated_directory_pushes_and_verifies_target(
     monkeypatch.setattr(
         git_local, "_remote_https_base", lambda *_args, **_kw: "https://github.com/"
     )
-    monkeypatch.setattr(
-        "integrations.git.checkout._remote_https_base", lambda *_args, **_kw: "https://github.com/"
-    )
-    monkeypatch.setattr(
-        "integrations.git.merge._remote_https_base", lambda *_args, **_kw: "https://github.com/"
-    )
     authenticate = git_local._token_auth_env
 
     def fixture_auth(token: str, base: str) -> dict[str, str]:

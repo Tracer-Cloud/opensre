@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from integrations.git import remote_branch_sha
+from integrations.github.git_remote import authenticated_remote
 from integrations.github.tools.ci_fix.context import CiFixContext
 from integrations.github.tools.ci_fix.ship import PushResult
 from integrations.github.tools.ci_fix.storage.attempts import (
@@ -35,7 +36,12 @@ def resumed_push(
         return None
     if not ctx.is_branch_target and ctx.head_sha != prepared.fix_head_sha:
         return None
-    observed = remote_branch_sha(workspace, prepared.branch_name, token=github_token)
+    observed = remote_branch_sha(
+        workspace,
+        prepared.branch_name,
+        remote=authenticated_remote(ctx.owner, ctx.repo, github_token),
+        token=github_token,
+    )
     if observed != prepared.fix_head_sha:
         return None
     restored = replace(ctx, head_sha=prepared.source_head_sha, head_branch=prepared.branch_name)

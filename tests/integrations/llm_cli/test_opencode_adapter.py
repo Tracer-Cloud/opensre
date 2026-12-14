@@ -580,8 +580,15 @@ def test_opencode_model_options_in_wizard() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _opencode_build_env() -> dict[str, str] | None:
+    with patch(
+        "integrations.llm_cli.binary_resolver.shutil.which", return_value="/usr/bin/opencode"
+    ):
+        return OpenCodeAdapter().build(prompt="test", model=None, workspace=".").env
+
+
 def test_opencode_prefix_forwarded_to_subprocess() -> None:
-    """OPENCODE_* environment variables should be forwarded via blanket prefix allowlist."""
+    """OPENCODE_* variables reach the OpenCode subprocess through the adapter's own env."""
     from integrations.llm_cli.runner import _build_subprocess_env
 
     with patch.dict(
@@ -593,7 +600,7 @@ def test_opencode_prefix_forwarded_to_subprocess() -> None:
         },
         clear=False,
     ):
-        env = _build_subprocess_env(None)
+        env = _build_subprocess_env(_opencode_build_env())
 
     assert env["OPENCODE_MODEL"] == "openai/gpt-5.4-mini"
     assert env["OPENCODE_BIN"] == "/custom/bin/opencode"
@@ -614,7 +621,7 @@ def test_non_opencode_vars_not_forwarded() -> None:
         },
         clear=False,
     ):
-        env = _build_subprocess_env(None)
+        env = _build_subprocess_env(_opencode_build_env())
 
     assert env["OPENCODE_MODEL"] == "test-model"
     assert "RANDOM_VAR" not in env
@@ -622,8 +629,8 @@ def test_non_opencode_vars_not_forwarded() -> None:
     assert "MY_CONFIG" not in env
 
 
-def test_adapter_build_does_not_need_to_forward_opencode_vars() -> None:
-    """OpenCode adapter should NOT manually forward OPENCODE_* vars (runner handles it)."""
+def test_adapter_build_forwards_opencode_vars() -> None:
+    """The OpenCode adapter forwards OPENCODE_* itself; the shared runner env does not."""
     with (
         patch.dict(
             os.environ,
@@ -640,8 +647,9 @@ def test_adapter_build_does_not_need_to_forward_opencode_vars() -> None:
     ):
         inv = OpenCodeAdapter().build(prompt="test", model=None, workspace=".")
 
-        assert "OPENCODE_MODEL" not in inv.env
-        assert "OPENCODE_CONFIG" not in inv.env
+        assert inv.env is not None
+        assert inv.env["OPENCODE_MODEL"] == "openai/gpt-5.4-mini"
+        assert inv.env["OPENCODE_CONFIG"] == "/custom/config.json"
 
         assert inv.env.get("NO_COLOR") == "1"
 

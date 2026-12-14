@@ -15,7 +15,12 @@ from integrations.llm_cli.binary_resolver import (
 )
 from integrations.llm_cli.binary_resolver import resolve_cli_binary
 from integrations.llm_cli.constants import DEFAULT_EXEC_TIMEOUT_SEC
-from integrations.llm_cli.env_overrides import CURSOR_CLI_ENV_KEYS, nonempty_env_values
+from integrations.llm_cli.env_overrides import (
+    CURSOR_CLI_ENV_KEYS,
+    CURSOR_CLI_ENV_PREFIXES,
+    nonempty_env_values,
+    prefixed_env_values,
+)
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
 
@@ -62,7 +67,7 @@ class CursorAdapter:
 
     Optional env (see registry ``CURSOR_MODEL``): ``CURSOR_BIN`` explicit binary path,
     ``CURSOR_MODEL`` model override. Headless auth uses ``CURSOR_API_KEY``, merged into
-    ``CLIInvocation.env`` via ``env_overrides.CURSOR_CLI_ENV_KEYS`` (runner-safe prefixes still apply).
+    ``CLIInvocation.env`` via ``env_overrides.CURSOR_CLI_ENV_KEYS`` and ``CURSOR_*`` variables.
     """
 
     name = "cursor"
@@ -193,7 +198,8 @@ class CursorAdapter:
         if resolved_model:
             argv.extend(["--model", resolved_model])
 
-        cursor_env = nonempty_env_values(CURSOR_CLI_ENV_KEYS)
+        cursor_env = prefixed_env_values(CURSOR_CLI_ENV_PREFIXES)
+        cursor_env.update(nonempty_env_values(CURSOR_CLI_ENV_KEYS))
         return CLIInvocation(
             argv=tuple(argv),
             stdin=prompt,
