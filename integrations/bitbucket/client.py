@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from core.tool_framework.utils import tool_unavailable
+from infrastructure.text.url_validation import safe_path_segment
 from integrations._validation_helpers import report_validation_failure
 from integrations.bitbucket.config import BitbucketConfig
 
@@ -21,6 +22,19 @@ class BitbucketValidationResult:
 
     ok: bool
     detail: str
+
+
+def _repo_path(config: BitbucketConfig, repo_slug: str) -> str:
+    """``/repositories/{workspace}/{repo}`` with each segment quoted; raises ``ValueError``."""
+    workspace = safe_path_segment(config.workspace, label="Bitbucket workspace")
+    repo = safe_path_segment(repo_slug, label="Bitbucket repository")
+    return f"/repositories/{workspace}/{repo}"
+
+
+def _file_path(path: str) -> str:
+    """A repository file path with each segment quoted; ``.`` or ``..`` raises ``ValueError``."""
+    parts = [part for part in path.split("/") if part]
+    return "/".join(safe_path_segment(part, label="Bitbucket file path") for part in parts)
 
 
 def _get_client(config: BitbucketConfig) -> httpx.Client:
@@ -78,7 +92,7 @@ def list_commits(
     try:
         client = _get_client(config)
         try:
-            url = f"/repositories/{config.workspace}/{repo_slug}/commits"
+            url = f"{_repo_path(config, repo_slug)}/commits"
             params: dict[str, Any] = {"pagelen": effective_limit}
             if path:
                 params["path"] = path
@@ -122,7 +136,8 @@ def get_file_contents(
         client = _get_client(config)
         try:
             revision = ref or "HEAD"
-            url = f"/repositories/{config.workspace}/{repo_slug}/src/{revision}/{path}"
+            commit = safe_path_segment(revision, label="Bitbucket revision")
+            url = f"{_repo_path(config, repo_slug)}/src/{commit}/{_file_path(path)}"
             response = client.get(url)
             response.raise_for_status()
             content = response.text[:10000]

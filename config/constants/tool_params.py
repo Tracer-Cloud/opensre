@@ -48,6 +48,7 @@ CONFIG_ONLY_TOOL_PARAMS: Final[frozenset[str]] = frozenset(
         "webhook_url",
         # Local transports
         "helm_path",
+        "kube_context",
         "kubeconfig",
         "sentry_args",
         "sentry_command",

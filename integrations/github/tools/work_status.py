@@ -192,6 +192,16 @@ def list_github_work_items(
     github_token: str | None = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
+    scope = _repository_scope(owner, repo)
+    if scope is None:
+        return tool_unavailable(
+            "github",
+            _repository_scope_error(owner, repo),
+            items=[],
+            counts=_count_work_items([]),
+            side_effects=[],
+        )
+    owner, repo = scope
     params: dict[str, Any] = {"state": state, "per_page": max(1, min(per_page, 100))}
     if labels.strip():
         params["labels"] = labels.strip()
@@ -338,6 +348,15 @@ def _repository_scope(owner: Any, repo: Any) -> tuple[str, str] | None:
     return owner_text, repo_text
 
 
+def _repository_scope_error(owner: Any, repo: Any) -> str:
+    """Why ``owner``/``repo`` were refused, with the expected shape."""
+    return (
+        f"owner={owner!r} and repo={repo!r} do not name one GitHub repository. Pass the "
+        "owner (user or organization) and the repository name separately, for example "
+        "owner='octocat', repo='hello-world'."
+    )
+
+
 def _pull_request_listing_error(exc: GitHubApiError, owner: str, repo: str) -> str:
     """GitHub's error, and for a 404 what it means here: no such repository, or no access."""
     if exc.status_code != HTTPStatus.NOT_FOUND:
@@ -411,9 +430,7 @@ def summarize_github_pr_status(
     if scope is None:
         return tool_unavailable(
             "github",
-            f"owner={owner!r} and repo={repo!r} do not name one GitHub repository. Pass the "
-            "owner (user or organization) and the repository name separately, for example "
-            "owner='octocat', repo='hello-world'.",
+            _repository_scope_error(owner, repo),
             pull_requests=[],
             counts=_count_prs([]),
             side_effects=[],
@@ -569,6 +586,12 @@ def list_github_security_alerts(
     github_token: str | None = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
+    scope = _repository_scope(owner, repo)
+    if scope is None:
+        return tool_unavailable(
+            "github", _repository_scope_error(owner, repo), alerts=[], side_effects=[]
+        )
+    owner, repo = scope
     client = GitHubRestClient(github_token)
     selected = list(_ALERT_ENDPOINTS) if alert_type == "all" else [alert_type]
     alerts: list[dict[str, Any]] = []
@@ -858,6 +881,8 @@ def execute_github_issue_mutation(
         return _mutation_rejected(parse_error or "invalid proposal")
     if parsed.owner != owner or parsed.repo != repo:
         return _mutation_rejected("proposal owner/repo does not match request")
+    if _repository_scope(owner, repo) != (owner, repo):
+        return _mutation_rejected(_repository_scope_error(owner, repo))
     marker_error = _validate_proposal_marker(parsed)
     if marker_error is not None:
         return _mutation_rejected(marker_error)

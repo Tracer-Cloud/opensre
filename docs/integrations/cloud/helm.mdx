@@ -207,6 +207,7 @@ A passing check runs `helm version` (must report Helm 3) and a minimal `helm lis
 ## Security
 
 - The integration is **read-only**: it does not `install`, `upgrade`, or `uninstall` releases.
-- `helm get values` output can include **secrets**; treat evidence like any other sensitive kubectl/Helm output.
+- Values under credential-like keys (`password`, `token`, `secret`, …), `Secret` `data`/`stringData`, and container env values in manifests and `helm status` are returned as `[REDACTED]`; keys and names stay. Other values are returned as-is, so treat evidence like any other sensitive kubectl/Helm output.
+- The kube context always comes from `kube_context` in the config; the agent cannot pick another one.
 - Prefer a dedicated kubeconfig or context with **least privilege** if your policy requires it.
 - Store paths and context names in `.env` or the integration store — not in source control.

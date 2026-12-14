@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import httpx
 
 from infrastructure.observability.errors.service import capture_service_error
+from infrastructure.text.url_validation import safe_path_segment
 from integrations._validation_helpers import report_validation_failure
 from integrations.config_models import JiraIntegrationConfig
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_TIMEOUT_SECONDS = 30
+# An issue key (``OPS-123``) or a numeric issue id.
+_ISSUE_KEY_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*-\d+|\d+")
 
 
 class JiraClient:
@@ -25,6 +29,11 @@ class JiraClient:
     @property
     def is_configured(self) -> bool:
         return bool(self.config.base_url and self.config.email and self.config.api_token)
+
+    def _issue_url(self, issue_key: str) -> str:
+        """The issue's REST URL; raises ``ValueError`` unless ``issue_key`` is a key or id."""
+        key = safe_path_segment(issue_key, label="Jira issue key", pattern=_ISSUE_KEY_RE)
+        return f"{self.config.api_base}/issue/{key}"
 
     def _get_client(self) -> httpx.Client:
         return httpx.Client(
@@ -96,7 +105,7 @@ class JiraClient:
         try:
             with self._get_client() as client:
                 resp = client.put(
-                    f"{self.config.api_base}/issue/{issue_key}",
+                    self._issue_url(issue_key),
                     json={"fields": fields},
                 )
                 resp.raise_for_status()
@@ -144,7 +153,7 @@ class JiraClient:
         try:
             with self._get_client() as client:
                 resp = client.post(
-                    f"{self.config.api_base}/issue/{issue_key}/comment",
+                    f"{self._issue_url(issue_key)}/comment",
                     json=payload,
                 )
                 resp.raise_for_status()
@@ -251,7 +260,7 @@ class JiraClient:
         """Fetch an existing Jira issue to pull context into the investigation."""
         try:
             with self._get_client() as client:
-                resp = client.get(f"{self.config.api_base}/issue/{issue_key}")
+                resp = client.get(self._issue_url(issue_key))
                 resp.raise_for_status()
                 data = resp.json()
                 fields = data.get("fields", {})

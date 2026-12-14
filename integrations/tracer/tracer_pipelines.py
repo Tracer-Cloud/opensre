@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from infrastructure.text.url_validation import safe_path_segment
 from integrations.tracer.tracer_client_base import TracerClientBase
 
 
@@ -126,18 +127,20 @@ class TracerPipelinesMixin(TracerClientBase):
     def get_batch_details(self, trace_id: str) -> dict:
         """Fetch detailed batch run information from /api/batch-runs/[trace_id]."""
         params = {"orgId": self.org_id}
-        data = self._get(f"/api/batch-runs/{trace_id}", params)
+        data = self._get(f"/api/batch-runs/{safe_path_segment(trace_id, label='trace_id')}", params)
         return data
 
     def get_host_metrics(self, trace_id: str) -> dict:
         """Fetch host metrics (CPU, RAM, disk, GPU) from /api/runs/[trace_id]/host-metrics."""
-        data = self._get(f"/api/runs/{trace_id}/host-metrics")
+        data = self._get(f"/api/runs/{safe_path_segment(trace_id, label='trace_id')}/host-metrics")
         return data
 
     def get_airflow_metrics(self, trace_id: str) -> dict:
         """Fetch Airflow metrics from /api/runs/[trace_id]/airflow."""
         params = {"orgId": self.org_id}
-        data = self._get(f"/api/runs/{trace_id}/airflow", params)
+        data = self._get(
+            f"/api/runs/{safe_path_segment(trace_id, label='trace_id')}/airflow", params
+        )
         return data
 
     def get_latest_run(self, pipeline_name: str | None = None) -> TracerRunResult:

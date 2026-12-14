@@ -49,7 +49,7 @@ class VictoriaLogsTool(BaseTool):
     # follow-up. Mirrors SplunkSearchTool, the closest log-query analog.
     surfaces = (ToolSurface.CHAT,)
     requires = ["base_url"]
-    injected_params = ["base_url"]
+    injected_params = ["base_url", "tenant_id"]
     input_schema = {
         "type": "object",
         "properties": {

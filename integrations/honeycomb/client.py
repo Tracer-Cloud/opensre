@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from infrastructure.observability.errors.service import capture_service_error
+from infrastructure.text.url_validation import safe_path_segment
 from integrations.honeycomb.config import HoneycombIntegrationConfig
 from integrations.probes import ProbeResult
 
@@ -42,6 +43,10 @@ class HoneycombClient:
     @property
     def is_configured(self) -> bool:
         return bool(self.config.api_key and self.config.dataset)
+
+    def _dataset_segment(self) -> str:
+        """The dataset slug as one quoted path segment; raises ``ValueError`` otherwise."""
+        return safe_path_segment(self.config.dataset, label="Honeycomb dataset")
 
     def probe_access(self) -> ProbeResult:
         """Validate Honeycomb credentials and run a minimal query."""
@@ -112,7 +117,7 @@ class HoneycombClient:
     def create_query(self, query: dict[str, Any]) -> dict[str, Any]:
         """Create a Honeycomb query specification."""
         try:
-            response = self._get_client().post(f"/1/queries/{self.config.dataset}", json=query)
+            response = self._get_client().post(f"/1/queries/{self._dataset_segment()}", json=query)
             response.raise_for_status()
             payload = response.json()
         except httpx.HTTPStatusError as exc:
@@ -145,7 +150,7 @@ class HoneycombClient:
         }
         try:
             response = self._get_client().post(
-                f"/1/query_results/{self.config.dataset}",
+                f"/1/query_results/{self._dataset_segment()}",
                 json=payload,
             )
             response.raise_for_status()
@@ -170,7 +175,8 @@ class HoneycombClient:
         """Fetch an existing query result."""
         try:
             response = self._get_client().get(
-                f"/1/query_results/{self.config.dataset}/{query_result_id}"
+                f"/1/query_results/{self._dataset_segment()}/"
+                f"{safe_path_segment(query_result_id, label='query result ID')}"
             )
             response.raise_for_status()
             payload = response.json()
@@ -198,6 +204,10 @@ class HoneycombClient:
         poll_interval_seconds: float = _DEFAULT_POLL_INTERVAL_SECONDS,
     ) -> dict[str, Any]:
         """Create, execute, and poll a Honeycomb query result until completion."""
+        try:
+            self._dataset_segment()
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
         created_query = self.create_query(query)
         if not created_query.get("success"):
             return created_query

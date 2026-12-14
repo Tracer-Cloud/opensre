@@ -2,6 +2,7 @@
 
 import base64
 import json
+import secrets
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 from zipfile import ZipFile
@@ -42,6 +43,7 @@ def mock_logs_client():
 
 
 def test_get_function_configuration_success(mock_lambda_client) -> None:
+    secret = secrets.token_hex(12)
     mock_lambda_client.get_function_configuration.return_value = {
         "FunctionName": "test-func",
         "FunctionArn": "arn:aws:lambda:us-east-1:123:function:test-func",
@@ -52,7 +54,7 @@ def test_get_function_configuration_success(mock_lambda_client) -> None:
         "MemorySize": 128,
         "LastModified": "2024-01-01T00:00:00.000+0000",
         "Role": "arn:aws:iam::123:role/lambda-role",
-        "Environment": {"Variables": {"KEY": "VALUE"}},
+        "Environment": {"Variables": {"DB_PASSWORD": secret}},
         "Description": "Test function",
         "Version": "$LATEST",
         "State": "Active",
@@ -65,7 +67,8 @@ def test_get_function_configuration_success(mock_lambda_client) -> None:
     data = result["data"]
     assert data["function_name"] == "test-func"
     assert data["runtime"] == "python3.12"
-    assert data["environment"] == {"KEY": "VALUE"}
+    assert data["environment"] == {"DB_PASSWORD": "[REDACTED]"}
+    assert secret not in json.dumps(result)
     assert data["layers"][0]["arn"] == "arn:layer"
 
 

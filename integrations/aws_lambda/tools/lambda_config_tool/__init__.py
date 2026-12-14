@@ -17,10 +17,13 @@ def _extract_lambda_config_params(sources: dict[str, dict]) -> dict:
     source="cloudwatch",
     side_effect_level=SideEffectLevel.READ_ONLY,
     concurrency_safe=True,
-    description="Get Lambda function configuration details (lightweight — no code retrieval).",
+    description=(
+        "Get Lambda function configuration details (lightweight — no code retrieval). "
+        "Environment variable names are returned; their values are redacted."
+    ),
     use_cases=[
         "Quick configuration checks for Lambda functions",
-        "Environment variable inspection",
+        "Checking which environment variables are set (names only)",
         "Timeout and memory settings review",
     ],
     requires=["function_name"],

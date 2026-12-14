@@ -18,6 +18,7 @@ import httpx
 
 from core.tool_framework.utils import tool_unavailable
 from infrastructure.observability.otlp_parser import parse_otlp_trace
+from infrastructure.text.url_validation import safe_path_segment
 from integrations.tempo import TempoConfig
 
 logger = logging.getLogger(__name__)
@@ -136,7 +137,12 @@ class TempoClient:
                 "tempo", "trace_id is required for get_trace.", action="get_trace", spans=[]
             )
 
-        payload, error = self._get(f"/api/traces/{trace_id}")
+        try:
+            trace_segment = safe_path_segment(trace_id, label="trace_id")
+        except ValueError as exc:
+            return tool_unavailable("tempo", str(exc), action="get_trace", spans=[])
+
+        payload, error = self._get(f"/api/traces/{trace_segment}")
         if error:
             return tool_unavailable("tempo", error, action="get_trace", trace_id=trace_id, spans=[])
 
