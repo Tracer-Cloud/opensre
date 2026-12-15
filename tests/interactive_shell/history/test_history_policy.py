@@ -52,6 +52,10 @@ _PK = "PRIVATE " + "KEY"
             "hook/[REDACTED:webhook]",
         ),
         ("123456789:" + "AA" + "j" * 33, "[REDACTED:telegram_token]"),
+        (
+            "https://api.telegram.org/bot123456789:" + "AA" + "k" * 33 + "/getMe",
+            "/bot[REDACTED:telegram_token]/getMe",
+        ),
         ("postgres://admin:" + "f" * 10 + "@db:5432/app", "postgres://[REDACTED]@"),
         (
             f"-----BEGIN RSA {_PK}-----\nMIIEvQIBADANBgkq\n-----END RSA {_PK}-----",

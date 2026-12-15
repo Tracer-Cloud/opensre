@@ -48,7 +48,11 @@ def _build_default_rules() -> tuple[RedactionRule, ...]:
             r"|open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook)/)[\w\-/]+",
             r"\1[REDACTED:webhook]",
         ),
-        ("telegram_bot_token", r"\b\d{8,10}:AA[A-Za-z0-9_\-]{33}", "[REDACTED:telegram_token]"),
+        (
+            "telegram_bot_token",
+            r"(?<!\d)\d{8,10}:AA[A-Za-z0-9_\-]{33}",
+            "[REDACTED:telegram_token]",
+        ),
         ("stripe_key", r"sk_(?:live|test)_[A-Za-z0-9]{24,}", "[REDACTED:stripe_key]"),
         ("bearer", r"(?i)bearer\s+[A-Za-z0-9_\-\.]{20,}", "Bearer [REDACTED]"),
         (

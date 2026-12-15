@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from infrastructure.safety.git_subprocess import git_subprocess_env
@@ -71,7 +71,10 @@ def token_relay(workspace: str) -> Iterator[str]:
             _git(workspace, "for-each-ref", "--format=%(objectname) %(refname)"), encoding="utf-8"
         )
         # A refspec may say HEAD, which must mean the checkout's commit here too.
-        (root / "HEAD").write_text(_git(workspace, "rev-parse", "HEAD"), encoding="utf-8")
+        # A checkout without commits has none, and can still fetch.
+        with suppress(GitCommandError):
+            head = _git(workspace, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+            (root / "HEAD").write_text(head, encoding="utf-8")
         shallow = git_path("shallow")
         if shallow.is_file():
             shutil.copyfile(shallow, root / "shallow")

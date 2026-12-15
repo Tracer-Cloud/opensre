@@ -106,3 +106,17 @@ def test_a_token_push_to_a_named_remote_still_records_the_upstream(
 
     assert _git(work, "rev-parse", "--abbrev-ref", "fix@{upstream}") == "origin/fix"
     assert not log.exists()
+
+
+def test_a_checkout_without_commits_can_fetch_with_a_token(
+    hostile: tuple[Path, Path, Path, Path], tmp_path: Path
+) -> None:
+    work, _, _, _ = hostile
+    empty = tmp_path / "empty"
+    _git(tmp_path, "init", "-q", str(empty))
+
+    merge.fetch_remote_branch(str(empty), "upstream", source=_URL, token="tok")
+
+    assert _git(empty, "rev-parse", "refs/remotes/origin/upstream") == _git(
+        work, "rev-parse", "main"
+    )
