@@ -59,6 +59,7 @@ class Provider(StrEnum):
     SLACK = "slack"
     DISCORD = "discord"
     ROCKETCHAT = "rocketchat"
+    FEISHU = "feishu"
     INTERACTIVE_SHELL = "interactive_shell"
     BUZZ = "buzz"
     EMAIL = "email"

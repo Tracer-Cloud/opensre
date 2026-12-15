@@ -209,6 +209,7 @@
               "integrations/messaging/discord",
               "integrations/messaging/telegram",
               "integrations/messaging/rocketchat",
+              "integrations/messaging/feishu",
               "integrations/messaging/whatsapp",
               "integrations/messaging/twilio-sms"
             ]
@@ -624,6 +625,10 @@
     {
       "source": "/messaging/rocketchat",
       "destination": "/integrations/messaging/rocketchat"
+    },
+    {
+      "source": "/messaging/feishu",
+      "destination": "/integrations/messaging/feishu"
     },
     {
       "source": "/messaging/slack",

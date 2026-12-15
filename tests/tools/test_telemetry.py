@@ -1479,6 +1479,8 @@ _TOOLS_WITHOUT_DELIBERATE_CATCH: frozenset[str] = frozenset(
         "temporal_workflows",
         "telegram_send_message",
         "rocketchat_send_message",
+        "feishu_list_messages",
+        "feishu_send_message",
         "buzz_send_message",
         "twilio_notify",
         "vercel_deployment_logs",

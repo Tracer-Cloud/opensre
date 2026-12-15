@@ -14,8 +14,10 @@ from typing import Any
 
 from rich.console import Console
 
+from config.constants.feishu import FEISHU_APP_ID_ENV, FEISHU_APP_SECRET_ENV
 from infrastructure.scheduling.scheduler.credentials import (
     resolve_rocketchat_credentials,
+    resolve_service_credentials,
     resolve_slack_credentials,
     resolve_slack_default_chat_id,
     resolve_telegram_credentials,
@@ -116,6 +118,23 @@ def _rocketchat_task_can_deliver(task_params: dict[str, str], chat_id: str) -> b
     return _rocketchat_token_credentials_present(creds) and bool(chat_id.strip())
 
 
+def _service_has_required_credentials(
+    service: str,
+    task_params: Mapping[str, str],
+    *,
+    plain_env_vars: Mapping[str, str],
+    secret_env_vars: Mapping[str, str],
+    required_keys: tuple[str, ...],
+) -> bool:
+    creds = resolve_service_credentials(
+        service,
+        task_params,
+        plain_env_vars=plain_env_vars,
+        secret_env_vars=secret_env_vars,
+    )
+    return all(bool(creds.get(key)) for key in required_keys)
+
+
 @dataclass(frozen=True, slots=True)
 class _DeliveryProviderSpec:
     provider: Provider
@@ -138,6 +157,32 @@ _DELIVERY_SPECS: tuple[_DeliveryProviderSpec, ...] = (
             "`opensre integrations setup telegram` or set TELEGRAM_BOT_TOKEN."
         ),
         can_deliver=_telegram_task_can_deliver,
+    ),
+    _DeliveryProviderSpec(
+        provider=Provider.FEISHU,
+        label="Feishu / Lark",
+        ready=lambda: _service_has_required_credentials(
+            "feishu",
+            {},
+            plain_env_vars={"app_id": FEISHU_APP_ID_ENV},
+            secret_env_vars={"app_secret": FEISHU_APP_SECRET_ENV},
+            required_keys=("app_id", "app_secret"),
+        ),
+        setup_hint=(
+            "Feishu / Lark is not configured for delivery with App credentials. Run "
+            "`opensre integrations setup feishu` or set FEISHU_APP_ID and "
+            "FEISHU_APP_SECRET (a webhook alone cannot target an explicit --chat-id)."
+        ),
+        can_deliver=lambda task_params, chat_id: (
+            bool(chat_id.strip())
+            and _service_has_required_credentials(
+                "feishu",
+                task_params,
+                plain_env_vars={"app_id": FEISHU_APP_ID_ENV},
+                secret_env_vars={"app_secret": FEISHU_APP_SECRET_ENV},
+                required_keys=("app_id", "app_secret"),
+            )
+        ),
     ),
     _DeliveryProviderSpec(
         provider=Provider.SLACK,

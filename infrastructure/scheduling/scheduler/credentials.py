@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from config.constants.buzz import (
@@ -199,6 +200,42 @@ def resolve_rocketchat_credentials(task_params: dict[str, str]) -> dict[str, str
     return resolved
 
 
+def resolve_service_credentials(
+    service: str,
+    task_params: Mapping[str, str] | None = None,
+    *,
+    plain_env_vars: Mapping[str, str] | None = None,
+    secret_env_vars: Mapping[str, str] | None = None,
+    defaults: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Resolve per-key credentials for ``service`` (params > store > env/keyring)."""
+    params = dict(task_params or {})
+    resolved: dict[str, str] = {}
+
+    for key, env_var in (plain_env_vars or {}).items():
+        value = params.get(key, "").strip()
+        if not value:
+            value = _get_integration_credential(service, key).strip()
+        if not value:
+            value = os.getenv(env_var, "").strip()
+        if value:
+            resolved[key] = value
+
+    for cred_key, env_var in (secret_env_vars or {}).items():
+        secret_val = _resolve_credentials(
+            params,
+            service=service,
+            credential_key=cred_key,
+            env_vars=(env_var,),
+        )
+        resolved.update(secret_val)
+
+    for key, default in (defaults or {}).items():
+        resolved.setdefault(key, default)
+
+    return resolved
+
+
 def resolve_buzz_credentials(task_params: dict[str, str]) -> dict[str, str]:
     """Resolve Buzz credentials from task params, integration store, or env.
 
@@ -304,6 +341,7 @@ __all__ = [
     "requires_explicit_chat_id",
     "resolve_discord_credentials",
     "resolve_rocketchat_credentials",
+    "resolve_service_credentials",
     "resolve_slack_credentials",
     "resolve_slack_default_chat_id",
     "resolve_telegram_default_chat_id",

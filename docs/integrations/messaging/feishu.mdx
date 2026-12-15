@@ -1,0 +1,150 @@
+---
+title: "Feishu / Lark"
+description: "Deliver agent messages, interactive cards, and scheduled reports to Feishu or Lark, and read chat or thread history."
+---
+
+## Overview
+
+OpenSRE's Feishu / Lark integration connects to both **Feishu** (`open.feishu.cn`) and **Lark** (`open.larksuite.com`). It can post agent-requested messages and interactive markdown cards, deliver scheduled reports, and read recent messages from a chat or thread for incident context.
+
+Start the interactive shell with `opensre` (no subcommand). Slash commands below are run from that REPL.
+
+<Note>
+Feishu / Lark support is **outbound delivery and read-only chat/thread context**. Two-way gateway chat (`opensre gateway start` / `opensre messaging pair`) is not supported for Feishu / Lark yet.
+</Note>
+
+## Prerequisites
+
+- A Feishu or Lark workspace and the API domain for your tenant: `open.feishu.cn` (Feishu) or `open.larksuite.com` (Lark).
+- Either an **App** (`app_id` + `app_secret`) on the Feishu Open Platform / Lark Developer Console with bot and IM permissions, or a **Custom Bot incoming webhook** added to a group chat.
+
+## Setup
+
+### Pick a mode
+
+| Mode | Credentials | Destination | Capabilities |
+| --- | --- | --- | --- |
+| **App Mode** (recommended) | `domain` + `app_id` + `app_secret` (+ optional `default_chat_id`) | Any chat ID (`oc_...`), or `default_chat_id` | Dynamic chat targeting, interactive cards, `feishu_list_messages`, scheduled deliveries (`cron` / digests) |
+| **Custom Bot Webhook** | `webhook_url` (+ optional `webhook_secret` for HMAC-SHA256 signing) | Fixed group chat chosen when creating the bot | Outbound `feishu_send_message` only; simplest setup with no App permissions |
+
+You can configure both — when App credentials are present, delivery prefers App mode; webhook mode is used only when App credentials are absent.
+
+### Option 1: CLI setup (recommended)
+
+```bash
+opensre integrations setup feishu
+```
+
+Interactive shell: `/integrations setup feishu`. Leave App fields blank for webhook-only setup, or leave webhook fields blank for App mode:
+
+- **API domain** (`FEISHU_DOMAIN`): `open.feishu.cn` (default) or `open.larksuite.com`.
+- **App ID** (`FEISHU_APP_ID`): App ID such as `cli_xxx`.
+- **App Secret** (`FEISHU_APP_SECRET`): Saved to `.env` and `~/.opensre/credentials.json` (keyring-backed).
+- **Custom bot webhook URL** (`FEISHU_WEBHOOK_URL`): Saved to the integration store (`~/.opensre/integrations.json`) only; never written to the keyring (`*_URL` is non-keyring config). Treat the whole URL like a password because it embeds its token.
+- **Webhook signing secret** (`FEISHU_WEBHOOK_SECRET`): Optional HMAC-SHA256 signature verification secret for custom bot webhooks.
+- **Default chat ID** (`FEISHU_DEFAULT_CHAT_ID`): Optional default `oc_...` chat ID used when `--chat-id` or `chat_id` is omitted.
+
+### Option 2: Environment variables
+
+```bash
+# App mode (Feishu or Lark)
+FEISHU_DOMAIN=open.feishu.cn          # or open.larksuite.com
+FEISHU_APP_ID=cli_xxxxxxxxxxxxxxxx
+FEISHU_APP_SECRET=<app-secret>
+FEISHU_DEFAULT_CHAT_ID=oc_xxxxxxxxxxxxxxxx
+
+# Custom bot webhook mode (outbound-only alternative)
+FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/<token>
+FEISHU_WEBHOOK_SECRET=<optional-signing-secret>
+```
+
+| Variable | Description |
+| --- | --- |
+| `FEISHU_DOMAIN` | API host: `open.feishu.cn` (default) or `open.larksuite.com`. |
+| `FEISHU_APP_ID` | Feishu / Lark App ID (`cli_...`). Required for App mode. |
+| `FEISHU_APP_SECRET` | Feishu / Lark App Secret. Required for App mode. Resolved via env then keyring. |
+| `FEISHU_DEFAULT_CHAT_ID` | Optional default `chat_id` (`oc_...`) when no explicit `chat_id` is supplied. |
+| `FEISHU_WEBHOOK_URL` | Custom bot webhook URL. Store/env only — never keyring. |
+| `FEISHU_WEBHOOK_SECRET` | Optional custom bot webhook HMAC-SHA256 secret. Resolved via env then keyring. |
+
+<Note>
+**Credential resolution.** App credentials and webhook secret: store → `resolve_env_credential` (env then keyring). Webhook URL and `FEISHU_DOMAIN` / `FEISHU_DEFAULT_CHAT_ID`: store → plain env only — never keyring.
+</Note>
+
+## Credentials
+
+### App mode: Create a Feishu / Lark App
+
+1. Open the [Feishu Open Platform](https://open.feishu.cn/app) or [Lark Developer Console](https://open.larksuite.com/app) and create a **Custom App**.
+2. Enable the **Bot** capability under **Add Features**.
+3. Under **Permissions & Scopes**, enable the IM scopes needed for your workflow:
+   - `im:message:send_as_bot` (send messages and interactive cards)
+   - `im:message.group_msg:readonly` / `im:message:readonly` (read chat or thread history with `feishu_list_messages`)
+   - `im:chat:readonly` (read chat metadata if needed)
+4. Publish a version of the app and approve it in your workspace admin console, then invite the bot to the target group chat(s).
+5. Copy the **App ID** (`cli_...`) and **App Secret** from **Credentials & Basic Info**.
+
+### Webhook mode: Create a Custom Bot
+
+1. Open the target group chat in Feishu or Lark → **Settings → Bots → Add Bot → Custom Bot**.
+2. Copy the **Webhook URL** (`https://open.feishu.cn/open-apis/bot/v2/hook/...` or `open.larksuite.com`).
+3. Optionally enable **Signature Verification** and copy the signing secret into `FEISHU_WEBHOOK_SECRET`.
+
+## Feishu / Lark tools
+
+| Tool | Surface | What it does |
+| --- | --- | --- |
+| `feishu_send_message` | Action | Send an interactive markdown card (`use_card: true`, default) or plain text (`use_card: false`) to a `chat_id`, `default_chat_id`, or custom bot webhook |
+| `feishu_list_messages` | Chat, Action | Read recent messages (`1`–`50`, default `20`) from a `chat` (`oc_...`) or `thread` (`omt_...`) via App OpenAPI |
+
+```json
+{
+  "name": "feishu_send_message",
+  "arguments": {
+    "chat_id": "oc_1234567890",
+    "title": "Incident Update",
+    "message": "**Database latency** recovered below 50ms.",
+    "use_card": true
+  }
+}
+```
+
+Both tools resolve credentials internally through `integrations.feishu.credentials` — secrets never appear in tool arguments or outputs. In webhook-only mode, `feishu_list_messages` is unavailable and passing an explicit `chat_id` to `feishu_send_message` returns a `configuration_error` rather than silently ignoring it.
+
+Messages are truncated to the shared 4,096-character messaging limit.
+
+### Scheduled deliveries (cron)
+
+```bash
+opensre cron add --kind github_pr_sweep --cron "0 9 * * mon-fri" \
+  --tz Asia/Shanghai --provider feishu --chat-id "oc_1234567890"
+```
+
+Scheduled deliveries (`opensre cron`, `opensre sentry digest`, `opensre sentry uptime watch`, `opensre posthog report`) always target an explicit `--chat-id`, so they require **App credentials** (`FEISHU_APP_ID` + `FEISHU_APP_SECRET`). A custom bot webhook's destination is fixed and cannot honor `--chat-id`. See [Cron](/platform/cron).
+
+## Verify
+
+```bash
+opensre integrations verify feishu
+```
+
+Interactive shell: `/integrations verify feishu` or `/verify feishu`.
+
+- **App mode**: fetches a fresh `tenant_access_token` against `https://<domain>/open-apis/auth/v3/tenant_access_token/internal`.
+- **Webhook-only mode**: runs a **non-posting reachability probe** against `webhook_url` (no message is posted; HTTP 404 fails).
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| **`Invalid Feishu / Lark domain`** | Set `FEISHU_DOMAIN` to `open.feishu.cn` or `open.larksuite.com`. |
+| **`Feishu / Lark auth failed`** | Confirm `FEISHU_APP_ID` and `FEISHU_APP_SECRET` match your tenant (`open.feishu.cn` vs `open.larksuite.com`) and the app is published. |
+| **`Feishu / Lark webhook returned 404`** | Re-copy the full custom bot webhook URL from the group's bot settings. |
+| **Webhook posts fail with signature error** | Confirm `FEISHU_WEBHOOK_SECRET` matches the bot's signature verification secret and the host clock is synchronized. |
+| **`feishu_list_messages` unavailable** | Reading messages requires App mode (`app_id` + `app_secret`) and IM read scopes; webhook-only setups are outbound-only. |
+
+## Security
+
+- Prefer App mode with least-privilege IM scopes and only invite the bot to authorized incident chats.
+- Treat `app_secret`, `webhook_url`, and `webhook_secret` like passwords; webhook URLs are never stored in the keyring.
+- Store secrets in the integration store / `~/.opensre/credentials.json` / secret manager — not in source control.
