@@ -32,8 +32,6 @@ from infrastructure.turn_host.status_messages import (
 
 logger = logging.getLogger("gateway")
 
-_LOG_PREVIEW_LIMIT = 500
-
 
 def log_preview(text: str) -> str:
     """Length and short digest of chat text for the server log, never the text.

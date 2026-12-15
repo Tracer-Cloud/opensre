@@ -23,6 +23,7 @@ from integrations.feishu.credentials import load_credentials_from_env, resolve_f
 from integrations.feishu.delivery import (
     _TOKEN_CACHE,
     build_webhook_signature,
+    get_tenant_access_token,
     post_feishu_message,
     post_feishu_webhook,
 )
@@ -245,7 +246,9 @@ def test_verify_feishu_app_mode_passes(monkeypatch: pytest.MonkeyPatch) -> None:
         {"domain": "open.larksuite.com", "app_id": "cli_1", "app_secret": "sec_1"},
     )
     assert res["status"] == "passed"
-    assert "open.larksuite.com" in res["detail"]
+    assert (
+        res["detail"] == "Connected to Feishu / Lark (open.larksuite.com) via tenant_access_token."
+    )
 
 
 def test_verify_feishu_webhook_redacts_url_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -378,3 +381,15 @@ def test_load_env_integrations_skips_keyring_secret_without_app_id(
 
     assert not any(r.get("type") == "feishu" for r in records)
     mock_report.assert_not_called()
+
+
+def test_app_secret_is_never_sent_outside_the_official_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posted: list[str] = []
+    monkeypatch.setattr(
+        "integrations.feishu.delivery.post_json", lambda **kw: posted.append(kw["url"])
+    )
+    ok, error, token = get_tenant_access_token("http://feishu.example", "cli_1", "sec_1")
+    assert (ok, token, posted) == (False, "", [])
+    assert "open.feishu.cn" in error

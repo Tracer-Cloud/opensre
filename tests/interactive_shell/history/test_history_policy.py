@@ -45,6 +45,17 @@ _PK = "PRIVATE " + "KEY"
         ("gho_" + "c" * 36, "[REDACTED:github_token]"),
         ("glpat-" + "d" * 20, "[REDACTED:gitlab_token]"),
         ("1//" + "e" * 40, "[REDACTED:google_token]"),
+        ("https://hooks.slack.com/" + "services/T0/B0/" + "g" * 24, "services/[REDACTED:webhook]"),
+        ("https://discord.com/api/" + "webhooks/1/" + "h" * 60, "webhooks/[REDACTED:webhook]"),
+        (
+            "https://open.feishu.cn/open-apis/bot/v2/" + "hook/" + "i" * 36,
+            "hook/[REDACTED:webhook]",
+        ),
+        ("123456789:" + "AA" + "j" * 33, "[REDACTED:telegram_token]"),
+        (
+            "https://api.telegram.org/bot123456789:" + "AA" + "k" * 33 + "/getMe",
+            "/bot[REDACTED:telegram_token]/getMe",
+        ),
         ("postgres://admin:" + "f" * 10 + "@db:5432/app", "postgres://[REDACTED]@"),
         (
             f"-----BEGIN RSA {_PK}-----\nMIIEvQIBADANBgkq\n-----END RSA {_PK}-----",

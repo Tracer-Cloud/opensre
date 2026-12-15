@@ -45,6 +45,7 @@ from integrations.git.errors import (
     PUSH_STALE,
     GitCommandError,
 )
+from integrations.git.token_relay import token_relay
 
 _GIT_TIMEOUT_SEC = 60
 _GIT_CLONE_TIMEOUT_SEC = 120
@@ -161,6 +162,80 @@ def _auth_base(workspace: str, remote: str, *, push: bool = False) -> str:
     return _remote_https_base(workspace, remote, push=push)
 
 
+def _token_urls(workspace: str, remote: str, *, push: bool = False) -> list[str]:
+    """The URLs *remote* stands for: the relay a token call runs from knows no remote names."""
+    if _is_url(remote):
+        return [remote]
+    flags = ("--push", "--all") if push else ()
+    result = _run_git(workspace, "remote", "get-url", *flags, remote)
+    return result.stdout.split("\n")[:-1] if result.returncode == 0 else []
+
+
+def list_remote(
+    workspace: str,
+    remote: str,
+    ref: str,
+    *,
+    token: str | None,
+    symref: bool = False,
+    timeout: float = _GIT_TIMEOUT_SEC,
+) -> subprocess.CompletedProcess[str]:
+    """``git ls-remote`` for one *ref*; with *token*, from a relay."""
+    options = ("--symref",) if symref else ()
+    if not token:
+        return _run_git(workspace, "ls-remote", *options, remote, ref, timeout=timeout)
+    env = _token_auth_env(token, _auth_base(workspace, remote))
+    url = _token_urls(workspace, remote)[0]
+    with token_relay(workspace) as relay:
+        return _run_git(relay, "ls-remote", *options, url, ref, env=env, timeout=timeout)
+
+
+def fetch_refspec(
+    workspace: str, remote: str, refspec: str, *, token: str | None
+) -> subprocess.CompletedProcess[str]:
+    """``git fetch`` one ``source:destination`` refspec from *remote* into *workspace*.
+
+    With *token* the network half runs in a relay, and the checkout then takes the
+    result from there without the token, under git's usual ref-update checks.
+    """
+    if not token:
+        return _run_git(workspace, "fetch", remote, refspec)
+    env = _token_auth_env(token, _auth_base(workspace, remote))
+    url = _token_urls(workspace, remote)[0]
+    destination = refspec.rpartition(":")[2]
+    with token_relay(workspace) as relay:
+        fetched = _run_git(relay, "fetch", url, refspec, env=env)
+        if fetched.returncode != 0:
+            return fetched
+        local = git_subprocess_env({GIT_ALLOW_PROTOCOL_ENV: "file"})
+        return _run_own_git(workspace, "fetch", relay, f"{destination}:{destination}", env=local)
+
+
+def _push(
+    workspace: str, remote: str, refspec: str, *, token: str | None, track: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """``git push`` one refspec to *remote*; *track* names the branch to record *remote* for.
+
+    With *token* it runs from a relay, so the checkout's own upstream record is written here.
+    """
+    if not token:
+        tracking = ("--set-upstream",) if track else ()
+        env = git_subprocess_env(inherit=_CREDENTIAL_HELPER_ENV)
+        return _run_own_git(workspace, "push", *tracking, remote, refspec, env=env)
+    env = _token_auth_env(token, _auth_base(workspace, remote, push=True))
+    with token_relay(workspace) as relay:
+        for url in _token_urls(workspace, remote, push=True):
+            result = _run_own_git(relay, "push", url, refspec, env=env)
+            if result.returncode != 0:
+                return result
+    if track:
+        head = f"refs/heads/{track}"
+        _run_own_git(workspace, "update-ref", f"refs/remotes/{remote}/{track}", head)
+        _run_own_git(workspace, "config", f"branch.{track}.remote", remote)
+        _run_own_git(workspace, "config", f"branch.{track}.merge", head)
+    return result
+
+
 def _remote_https_base(workspace: str, remote: str = "origin", *, push: bool = False) -> str:
     """Resolve the transport and require one HTTPS host for every push destination."""
     result = _run_git(
@@ -264,16 +339,9 @@ def _remote_default_branch(workspace: str, token: str | None, remote: str) -> st
     Bounded by a short timeout and returns "" on any failure/timeout, so a slow or
     unreachable remote never stalls or aborts the caller — they fall back locally.
     """
-    env = _token_auth_env(token, _auth_base(workspace, remote)) if token else None
     try:
-        result = _run_git(
-            workspace,
-            "ls-remote",
-            "--symref",
-            remote,
-            "HEAD",
-            env=env,
-            timeout=_REMOTE_TIMEOUT_SEC,
+        result = list_remote(
+            workspace, remote, "HEAD", token=token, symref=True, timeout=_REMOTE_TIMEOUT_SEC
         )
     except GitCommandError:
         return ""
@@ -540,13 +608,7 @@ def push_head_to_upstream(workspace: str, *, token: str | None = None) -> str:
         if _is_url(destination)
         else _remote_https_base(workspace, destination, push=True)
     )
-    result = _run_own_git(
-        workspace,
-        "push",
-        destination,
-        f"HEAD:refs/heads/{remote_branch}",
-        env=_push_env(token, base),
-    )
+    result = _push(workspace, destination, f"HEAD:refs/heads/{remote_branch}", token=token)
     if result.returncode != 0:
         raise GitCommandError(PUSH_FAILED, push_failure_message(label, result.stderr, base))
     return label
@@ -559,13 +621,6 @@ _PUSH_DENIED_HINTS = {
         "The GitHub credential is not allowed to push to this repository. " + GITHUB_TOKEN_CHECKLIST
     ),
 }
-
-
-def _push_env(token: str | None, base: str) -> dict[str, str]:
-    """Environment of a push: the token header when given, else the machine's credential setup."""
-    if token:
-        return _token_auth_env(token, base)
-    return git_subprocess_env(inherit=_CREDENTIAL_HELPER_ENV)
 
 
 def push_failure_message(label: str, stderr: str, https_base: str) -> str:
@@ -653,11 +708,9 @@ def push_branch(
     """
     assert_not_protected(branch, protected_extra=base_default)
     base = _auth_base(workspace, remote, push=True)
-    tracking = () if _is_url(remote) else ("--set-upstream",)
     ref = f"refs/heads/{branch}"
-    result = _run_own_git(
-        workspace, "push", *tracking, remote, f"{ref}:{ref}", env=_push_env(token, base)
-    )
+    track = "" if _is_url(remote) else branch
+    result = _push(workspace, remote, f"{ref}:{ref}", token=token, track=track)
     if result.returncode != 0:
         raise GitCommandError(
             PUSH_FAILED, push_failure_message(_push_label(remote, branch), result.stderr, base)
@@ -693,7 +746,7 @@ def push_base_branch(
         )
     base = _auth_base(workspace, remote, push=True)
     ref = f"refs/heads/{name}"
-    result = _run_own_git(workspace, "push", remote, f"{ref}:{ref}", env=_push_env(token, base))
+    result = _push(workspace, remote, f"{ref}:{ref}", token=token)
     if result.returncode == 0:
         return
     detail = result.stderr.lower()

@@ -40,6 +40,19 @@ def _build_default_rules() -> tuple[RedactionRule, ...]:
         ("anthropic_key", r"sk-ant-[A-Za-z0-9_\-]{40,}", "[REDACTED:anthropic_key]"),
         ("openai_key", r"sk-(?!ant-)[A-Za-z0-9_\-]{20,}", "[REDACTED:openai_key]"),
         ("slack_token", r"xox[bopas]-[A-Za-z0-9-]{10,}", "[REDACTED:slack_token]"),
+        (
+            # The path is the credential: anyone holding the URL can post.
+            "webhook_url",
+            r"(?i)(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)"
+            r"|(?:\w+\.)?discord(?:app)?\.com/api/webhooks"
+            r"|open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook)/)[\w\-/]+",
+            r"\1[REDACTED:webhook]",
+        ),
+        (
+            "telegram_bot_token",
+            r"(?<!\d)\d{8,10}:AA[A-Za-z0-9_\-]{33}",
+            "[REDACTED:telegram_token]",
+        ),
         ("stripe_key", r"sk_(?:live|test)_[A-Za-z0-9]{24,}", "[REDACTED:stripe_key]"),
         ("bearer", r"(?i)bearer\s+[A-Za-z0-9_\-\.]{20,}", "Bearer [REDACTED]"),
         (

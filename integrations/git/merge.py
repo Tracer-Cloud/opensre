@@ -9,13 +9,12 @@ from dataclasses import dataclass
 from integrations.git.errors import COMMIT_FAILED, MERGE_FAILED, GitCommandError
 from integrations.git.local import (
     _add_paths,
-    _auth_base,
     _content_commit_env,
     _opensre_author_env,
     _run_git,
     _run_own_git,
-    _token_auth_env,
     _with_opensre_coauthor,
+    fetch_refspec,
 )
 
 # ``git ls-files -u`` stage numbers: 1 = merge base, 2 = ours (HEAD), 3 = theirs.
@@ -48,10 +47,8 @@ def fetch_remote_branch(
     there pins where the token goes, whatever the checkout's config says.
     """
     source = source or remote
-    env = _token_auth_env(token, _auth_base(workspace, source)) if token else None
-    result = _run_git(
-        workspace, "fetch", source, f"refs/heads/{branch}:refs/remotes/{remote}/{branch}", env=env
-    )
+    refspec = f"refs/heads/{branch}:refs/remotes/{remote}/{branch}"
+    result = fetch_refspec(workspace, source, refspec, token=token)
     if result.returncode != 0:
         raise GitCommandError(
             MERGE_FAILED,

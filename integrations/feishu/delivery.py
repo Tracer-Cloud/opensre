@@ -14,10 +14,11 @@ from typing import Any
 
 import httpx
 
-from config.constants.feishu import DEFAULT_FEISHU_DOMAIN
+from config.constants.feishu import ALLOWED_FEISHU_DOMAINS, DEFAULT_FEISHU_DOMAIN
 from infrastructure.delivery.notifications.delivery_errors import extract_http_error
 from infrastructure.delivery.notifications.delivery_transport import post_json
 from infrastructure.delivery.notifications.redaction import redact_token
+from integrations.feishu.config import normalize_feishu_domain
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +34,7 @@ def _is_feishu_success_code(code: Any) -> bool:
 
 
 def _base_url(domain: str) -> str:
-    clean = (domain or DEFAULT_FEISHU_DOMAIN).strip().rstrip("/")
-    if clean.startswith(("http://", "https://")):
-        return clean
-    return f"https://{clean}"
+    return f"https://{normalize_feishu_domain(domain or DEFAULT_FEISHU_DOMAIN)}"
 
 
 def build_webhook_signature(secret: str, timestamp: int | None = None) -> tuple[str, str]:
@@ -78,8 +76,11 @@ def get_tenant_access_token(
 ) -> tuple[bool, str, str]:
     """Fetch (and cache) an internal ``tenant_access_token`` from Feishu / Lark.
 
-    Returns ``(ok, error_message, token)``.
+    Returns ``(ok, error_message, token)``. The app secret goes only to the two
+    official hosts, whichever source *domain* came from.
     """
+    if normalize_feishu_domain(domain) not in ALLOWED_FEISHU_DOMAINS:
+        return False, f"Feishu domain must be one of: {', '.join(ALLOWED_FEISHU_DOMAINS)}.", ""
     base = _base_url(domain)
     cache_key = (base, app_id, app_secret)
     now = time.monotonic()

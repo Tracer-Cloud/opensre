@@ -1,7 +1,7 @@
 """Authenticated remote reads and revision checks for isolated repair checkouts."""
 
 from integrations.git.errors import BRANCH_FAILED, GitCommandError
-from integrations.git.local import _auth_base, _run_git, _token_auth_env
+from integrations.git.local import _run_git, fetch_refspec, list_remote
 
 
 def origin_url(workspace: str) -> str:
@@ -23,8 +23,7 @@ def remote_branch_sha(
 
     *remote* is a remote name or an HTTPS URL that pins where the token goes.
     """
-    env = _token_auth_env(token, _auth_base(workspace, remote)) if token else None
-    result = _run_git(workspace, "ls-remote", remote, f"refs/heads/{branch}", env=env)
+    result = list_remote(workspace, remote, f"refs/heads/{branch}", token=token)
     if result.returncode:
         raise GitCommandError(BRANCH_FAILED, "Could not verify the remote branch head.")
     rows = result.stdout.split()
@@ -38,10 +37,8 @@ def fetch_local_branch(
 
     *remote* is a remote name or an HTTPS URL that pins where the token goes.
     """
-    env = _token_auth_env(token, _auth_base(workspace, remote)) if token else None
-    result = _run_git(
-        workspace, "fetch", remote, f"refs/heads/{branch}:refs/heads/{branch}", env=env
-    )
+    ref = f"refs/heads/{branch}"
+    result = fetch_refspec(workspace, remote, f"{ref}:{ref}", token=token)
     if result.returncode:
         raise GitCommandError(BRANCH_FAILED, "Could not fetch the repair branch.")
 
