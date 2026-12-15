@@ -300,16 +300,8 @@ BEDROCK_MODELS = (
         label="Claude Opus 4.5 (US cross-region)",
     ),
     ModelOption(
-        value="us.anthropic.claude-opus-4-1-20250805-v1:0",
-        label="Claude Opus 4.1 (US cross-region)",
-    ),
-    ModelOption(
         value="us.anthropic.claude-sonnet-4-5-20250929-v1:0",
         label="Claude Sonnet 4.5 (US cross-region)",
-    ),
-    ModelOption(
-        value="us.anthropic.claude-sonnet-4-20250514-v1:0",
-        label="Claude Sonnet 4 (US cross-region)",
     ),
     ModelOption(
         value="us.anthropic.claude-haiku-4-5-20251001-v1:0",
