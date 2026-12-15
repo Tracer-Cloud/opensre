@@ -141,8 +141,6 @@ def test_ci_repair_from_an_unrelated_directory_pushes_and_verifies_target(
         return env
 
     monkeypatch.setattr(git_local, "_token_auth_env", fixture_auth)
-    monkeypatch.setattr("integrations.git.checkout._token_auth_env", fixture_auth)
-    monkeypatch.setattr("integrations.git.merge._token_auth_env", fixture_auth)
     ctx = replace(
         _CTX,
         owner="acme",

@@ -284,8 +284,9 @@ def _fake_run_git_factory(captured: dict[str, Any], origin_url: str):
     def _fake(_ws: str, *args: str, env: Any = None, timeout: Any = None) -> Any:
         if args[:2] == ("remote", "get-url"):
             return subprocess.CompletedProcess(list(args), 0, f"{origin_url}\n", "")
-        captured["args"] = args
-        captured["env"] = env
+        if args[0] == "push":
+            captured["args"] = args
+            captured["env"] = env
         return subprocess.CompletedProcess(list(args), 0, "", "")
 
     return _fake

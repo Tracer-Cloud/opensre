@@ -194,11 +194,15 @@ def test_merge_ref_raises_on_non_conflict_failure(tmp_path: Path) -> None:
     assert merge_in_progress(str(work)) is False
 
 
-def test_fetch_uses_explicit_token_without_putting_it_in_argv(monkeypatch) -> None:
+def test_fetch_uses_explicit_token_without_putting_it_in_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import subprocess
 
-    from integrations.git import merge
+    from integrations.git import local
 
+    work = _diverged_repo(tmp_path)
+    url = "https://github.com/acme/app.git"
     monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
     calls = []
 
@@ -206,15 +210,17 @@ def test_fetch_uses_explicit_token_without_putting_it_in_argv(monkeypatch) -> No
         calls.append((workspace, args, kwargs))
         return subprocess.CompletedProcess(args, 0, "", "")
 
-    monkeypatch.setattr(merge, "_run_git", run)
-    monkeypatch.setattr(merge, "_auth_base", lambda *_args: "https://github.com/")
-    fetch_remote_branch("/checkout", "demo/repair", token="private-demo-token")
-    _, args, kwargs = calls[-1]
-    assert args == ("fetch", "origin", "refs/heads/demo/repair:refs/remotes/origin/demo/repair")
+    monkeypatch.setattr(local, "_run_git", run)
+    fetch_remote_branch(str(work), "demo/repair", source=url, token="private-demo-token")
+    (network_dir, args, network), (local_dir, _, transfer) = calls
+    assert args == ("fetch", url, "refs/heads/demo/repair:refs/remotes/origin/demo/repair")
     assert "private-demo-token" not in repr(args)
-    env = kwargs["env"]
-    assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
+    env = network["env"]
+    assert env["GIT_CONFIG_KEY_0"] == f"http.{url}.extraheader"
     assert env["GIT_CONFIG_VALUE_0"].startswith("Authorization: Basic ")
+    # Only the call outside the checkout carries the token.
+    assert (network_dir != str(work), local_dir) == (True, str(work))
+    assert not any(value.startswith("Authorization") for value in transfer["env"].values())
 
 
 def test_merge_commit_edits_are_the_resolver_changes_not_either_side(tmp_path: Path) -> None:
