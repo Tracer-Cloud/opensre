@@ -22,3 +22,16 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 10
+
+  # Actions are pinned to commits; this keeps the pins current, a week behind releases.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
