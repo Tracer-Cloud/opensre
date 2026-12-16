@@ -7,8 +7,9 @@ import shutil
 import sys
 from pathlib import Path
 
-#: Where the Windows installer puts ``gh``, under each of these folders.
-_WINDOWS_ROOTS = ("ProgramFiles", "ProgramW6432", "LOCALAPPDATA")
+from config.constants.github import WINDOWS_PROGRAM_ROOT_ENVS
+
+#: Where the Windows installer puts ``gh`` under its program folder.
 _WINDOWS_PATH = ("GitHub CLI", "gh.exe")
 _INSTALL = {
     "win32": "Install it with `winget install --id GitHub.cli`",
@@ -27,7 +28,7 @@ def find_gh() -> str | None:
         return "gh"
     if sys.platform != "win32":
         return None
-    for root in filter(None, map(os.environ.get, _WINDOWS_ROOTS)):
+    for root in filter(None, map(os.environ.get, WINDOWS_PROGRAM_ROOT_ENVS)):
         candidate = Path(root, *_WINDOWS_PATH)
         if candidate.is_file():
             return str(candidate)

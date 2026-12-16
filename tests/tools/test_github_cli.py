@@ -241,7 +241,7 @@ def test_run_gh_missing_binary() -> None:
         patch(
             "integrations.github.tools.github_cli.runner.resolve_github_token", return_value="tok"
         ),
-        patch("integrations.github.gh_binary.shutil.which", return_value=None),
+        patch("integrations.github.tools.github_cli.runner.find_gh", return_value=None),
     ):
         result = run_gh(args=["issue", "list"])
     assert result["ok"] is False
