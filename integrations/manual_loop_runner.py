@@ -285,7 +285,8 @@ def run_manual_prompt_loop(payload: AgentPayload) -> TaskReport:
     """Run the deterministic report builder or one model turn in the stored mode.
 
     A model turn reads the loop's previous runs first; the note its reply leaves
-    for the next run is kept with this attempt instead of being delivered. A
+    for the next run is kept with this attempt, and delivered only when it is the
+    whole reply of a run that cannot pass as quiet. A
     stateless agent loop gets neither, and no long-term memory.
     """
     builder = report_builder(payload)
@@ -326,7 +327,7 @@ def run_manual_prompt_loop(payload: AgentPayload) -> TaskReport:
     body, note = split_carry_note(report)
     if note:
         keep_carry_note(note)
-    return outcomes.report(result, agent_mode=agent_mode, text=body)
+    return outcomes.report(result, agent_mode=agent_mode, text=body, note=note)
 
 
 __all__ = [

@@ -353,15 +353,15 @@ def _gh_exits_nonzero(args: list[str], **_kwargs: Any) -> dict[str, Any]:
         ({}, "Patched: none. Still open: braces (high, no fix).", None, None, "noop", "", None),
         # A note-only reply is a quiet tick, not a missing report...
         ({}, "NOTE FOR NEXT RUN: nothing new", None, None, "noop", "", ""),
-        # ...unless a tool failed where nobody would see it.
+        # ...and when a tool failed, the note is delivered with the failure beside it.
         (
             {},
             "NOTE FOR NEXT RUN: nothing new",
             ["api", "repos/o/r"],
             _gh_fails,
-            "incomplete",
-            "report_missing",
+            "noop",
             "",
+            "nothing new\n\n1 tool call failed during this run.",
         ),
         # A read that exited nonzero is a failure too, not an empty result.
         (
@@ -369,9 +369,19 @@ def _gh_exits_nonzero(args: list[str], **_kwargs: Any) -> dict[str, Any]:
             "NOTE FOR NEXT RUN: nothing new",
             ["api", "repos/o/r/dependabot/alerts"],
             _gh_exits_nonzero,
-            "incomplete",
-            "report_missing",
+            "noop",
             "",
+            "nothing new\n\n1 tool call failed during this run.",
+        ),
+        # A write is never quiet: its note is the report.
+        (
+            {},
+            "NOTE FOR NEXT RUN: opened PR #7, waiting on review",
+            ["pr", "create", "--fill"],
+            _gh_ok,
+            "succeeded",
+            "",
+            "opened PR #7, waiting on review",
         ),
         ({}, "Opened PR #7.", ["pr", "create", "--fill"], _gh_ok, "succeeded", "", None),
         # A repository sweep still needs a tool to vouch for what its reply claims.
