@@ -100,7 +100,6 @@ def _report_failed_check(tool_name: str, exc: Exception) -> None:
         message=f"{tool_name} left out of the turn: its availability check failed",
         severity="warning",
         tags={"surface": "tool", "tool_name": tool_name},
-        include_traceback=False,
     )
 
 
