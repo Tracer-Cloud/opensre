@@ -12,6 +12,7 @@ import pytest
 from core.agent_harness.turns.display_text import is_outcome_report
 from infrastructure.text.data_blob import is_data_blob
 from integrations.github.agent_tools import require_webapp_github
+from integrations.github.gh_binary import gh_missing_message
 from integrations.github.tools.ci_fix.errors import ERR_GH_UNAVAILABLE, GitHubCiFixError
 from integrations.github.tools.ci_repair_loop.models import RepairRun, RepairStatus
 from integrations.github.tools.ci_repair_loop.storage import RepairStore
@@ -478,6 +479,7 @@ def test_an_expected_failure_reports_its_kind_not_its_message(
         raise GitHubCiFixError(ERR_GH_UNAVAILABLE, "gh is missing; no push was made.")
 
     monkeypatch.setattr(run_tool, "run_gh_json", _gh_missing)
+    monkeypatch.setattr(run_tool, "find_gh", lambda: None)
 
     result = run_tool.run_ci_repair_demo(
         _OWNER, _REQUESTED_REPO, github_connection_origin="webapp", github_token="app-token"
@@ -486,6 +488,7 @@ def test_an_expected_failure_reports_its_kind_not_its_message(
     assert result["ok"] is False
     assert result["error_kind"] == ERR_GH_UNAVAILABLE
     assert ERR_GH_UNAVAILABLE in result["error"]
+    assert gh_missing_message() in result["error"]
     # The repair may already have pushed by the time this read fails.
     assert "no push was made" not in result["error"]
 

@@ -328,6 +328,7 @@ EXPORTS: dict[str, str] = {
     "GITHUB_MCP_URL_ENV": "github",
     "GITHUB_TOKEN_ENV": "github",
     "OPENSRE_INSTALL_GITHUB_TOKEN_ENV": "github",
+    "WINDOWS_PROGRAM_ROOT_ENVS": "github",
     # gitlab
     "GITLAB_AUTH_TOKEN_ENV": "gitlab",
     "GITLAB_BASE_URL_ENV": "gitlab",

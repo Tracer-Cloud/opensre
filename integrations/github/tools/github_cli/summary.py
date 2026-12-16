@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from integrations.github.gh_binary import gh_missing_message
 from integrations.github.tools.github_cli.runner import positional_gh_tokens
 
 _URL_RE = re.compile(r"https://github\.com/[^\s]+")
@@ -73,7 +74,7 @@ def summarize_gh_result(
 
     if not ok:
         if error_type == "missing_binary":
-            return "GitHub CLI (`gh`) is not installed or not on PATH."
+            return err or gh_missing_message()
         if error_type == "configuration_error":
             return "GitHub token is missing; connect or reconnect GitHub in the OpenSRE app."
         if error_type == "timeout":
