@@ -19,7 +19,9 @@ def _release_workflow() -> dict[str, Any]:
 
 
 def _checkout(job: dict[str, Any]) -> dict[str, Any]:
-    return next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v5")
+    return next(
+        step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")
+    )
 
 
 def _requires_release(*paths: str) -> bool:
