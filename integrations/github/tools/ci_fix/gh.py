@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from typing import Any
 
 from integrations.github.client import resolve_github_token
+from integrations.github.gh_binary import find_gh, gh_missing_message
 from integrations.github.tools.ci_fix.errors import (
     ERR_GH_UNAVAILABLE,
     ERR_GITHUB_TOKEN,
@@ -67,18 +67,15 @@ def run_gh_text(
             ERR_GITHUB_TOKEN,
             "A GitHub token is required to inspect CI and push fixes; no push was made.",
         )
-    if shutil.which("gh") is None:
-        raise GitHubCiFixError(
-            ERR_GH_UNAVAILABLE,
-            "The GitHub CLI (`gh`) is not installed or not on PATH; install it from "
-            "https://cli.github.com. No push was made.",
-        )
+    gh = find_gh()
+    if gh is None:
+        raise GitHubCiFixError(ERR_GH_UNAVAILABLE, f"{gh_missing_message()} No push was made.")
 
     env = os.environ.copy()
     env["GH_TOKEN"] = token
     env["GITHUB_TOKEN"] = token
     env.pop("GH_ENTERPRISE_TOKEN", None)
-    argv = ["gh", "-R", repo, *args] if repo_flag else ["gh", *args]
+    argv = [gh, "-R", repo, *args] if repo_flag else [gh, *args]
     try:
         completed = subprocess.run(
             argv,

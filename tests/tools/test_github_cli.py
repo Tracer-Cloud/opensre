@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -163,9 +164,7 @@ def test_run_gh_redacts_token_echo_in_stdout() -> None:
             "integrations.github.tools.github_cli.runner.resolve_github_token",
             return_value="secret-token",
         ),
-        patch(
-            "integrations.github.tools.github_cli.runner.shutil.which", return_value="/usr/bin/gh"
-        ),
+        patch("integrations.github.gh_binary.shutil.which", return_value="/usr/bin/gh"),
         patch("integrations.github.tools.github_cli.runner.subprocess.run", return_value=completed),
     ):
         result = run_gh(args=["issue", "view", "1"])
@@ -186,9 +185,7 @@ def test_run_gh_refuses_a_json_result_the_output_cap_cut_short() -> None:
             "integrations.github.tools.github_cli.runner.resolve_github_token",
             return_value="secret-token",
         ),
-        patch(
-            "integrations.github.tools.github_cli.runner.shutil.which", return_value="/usr/bin/gh"
-        ),
+        patch("integrations.github.gh_binary.shutil.which", return_value="/usr/bin/gh"),
         patch("integrations.github.tools.github_cli.runner.subprocess.run", return_value=completed),
     ):
         result = run_gh(args=["pr", "list", "--json", "number,state"])
@@ -214,9 +211,7 @@ def test_a_graphql_query_reaches_gh_verbatim_as_one_argument() -> None:
     # Act
     with (
         patch("integrations.github.tools.github_cli.runner.resolve_github_token", return_value="t"),
-        patch(
-            "integrations.github.tools.github_cli.runner.shutil.which", return_value="/usr/bin/gh"
-        ),
+        patch("integrations.github.gh_binary.shutil.which", return_value="/usr/bin/gh"),
         patch(
             "integrations.github.tools.github_cli.runner.subprocess.run", return_value=completed
         ) as run_mock,
@@ -246,11 +241,40 @@ def test_run_gh_missing_binary() -> None:
         patch(
             "integrations.github.tools.github_cli.runner.resolve_github_token", return_value="tok"
         ),
-        patch("integrations.github.tools.github_cli.runner.shutil.which", return_value=None),
+        patch("integrations.github.gh_binary.shutil.which", return_value=None),
     ):
         result = run_gh(args=["issue", "list"])
     assert result["ok"] is False
     assert result["error_type"] == "missing_binary"
+
+
+def test_on_windows_gh_is_found_where_the_installer_put_it_or_the_install_is_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange: this session opened before gh was installed, so PATH lacks it
+    monkeypatch.setattr("integrations.github.gh_binary.sys.platform", "win32")
+    monkeypatch.setattr("integrations.github.gh_binary.shutil.which", lambda _name: None)
+    monkeypatch.setattr(
+        "integrations.github.tools.github_cli.runner.resolve_github_token", lambda _token: "tok"
+    )
+    for root in ("ProgramW6432", "LOCALAPPDATA"):
+        monkeypatch.delenv(root, raising=False)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+
+    # Act
+    missing = run_gh(args=["issue", "list"])
+    installed = tmp_path / "GitHub CLI" / "gh.exe"
+    installed.parent.mkdir()
+    installed.touch()
+    with patch("integrations.github.tools.github_cli.runner.subprocess.run") as run_mock:
+        run_mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
+        found = run_gh(args=["issue", "list"])
+
+    # Assert
+    assert missing["error_type"] == "missing_binary"
+    assert "winget install --id GitHub.cli" in missing["error"]
+    assert found["ok"] is True
+    assert run_mock.call_args.args[0][0] == str(installed)
 
 
 def test_run_gh_injects_token_env() -> None:
@@ -260,9 +284,7 @@ def test_run_gh_injects_token_env() -> None:
             "integrations.github.tools.github_cli.runner.resolve_github_token",
             return_value="secret-token",
         ),
-        patch(
-            "integrations.github.tools.github_cli.runner.shutil.which", return_value="/usr/bin/gh"
-        ),
+        patch("integrations.github.gh_binary.shutil.which", return_value="/usr/bin/gh"),
         patch(
             "integrations.github.tools.github_cli.runner.subprocess.run", return_value=completed
         ) as run_mock,
@@ -340,9 +362,7 @@ def test_run_gh_prefers_store_token_over_env(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("GH_TOKEN", "env-token")
     completed = MagicMock(returncode=0, stdout="", stderr="")
     with (
-        patch(
-            "integrations.github.tools.github_cli.runner.shutil.which", return_value="/usr/bin/gh"
-        ),
+        patch("integrations.github.gh_binary.shutil.which", return_value="/usr/bin/gh"),
         patch(
             "integrations.github.tools.github_cli.runner.subprocess.run", return_value=completed
         ) as run_mock,
@@ -362,9 +382,7 @@ def test_run_gh_falls_back_to_env_without_source(monkeypatch: pytest.MonkeyPatch
     monkeypatch.delenv("GITHUB_MCP_AUTH_TOKEN", raising=False)
     completed = MagicMock(returncode=0, stdout="", stderr="")
     with (
-        patch(
-            "integrations.github.tools.github_cli.runner.shutil.which", return_value="/usr/bin/gh"
-        ),
+        patch("integrations.github.gh_binary.shutil.which", return_value="/usr/bin/gh"),
         patch(
             "integrations.github.tools.github_cli.runner.subprocess.run", return_value=completed
         ) as run_mock,

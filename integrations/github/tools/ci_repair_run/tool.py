@@ -14,12 +14,13 @@ from integrations.github.agent_tools import (
     require_webapp_github,
 )
 from integrations.github.client import GitHubApiError, GitHubRestClient
+from integrations.github.gh_binary import find_gh, gh_missing_message
 from integrations.github.helpers import (
     GITHUB_INJECTED_PARAMS,
     github_creds,
     github_source_available,
 )
-from integrations.github.tools.ci_fix.errors import GitHubCiFixError
+from integrations.github.tools.ci_fix.errors import ERR_GH_UNAVAILABLE, GitHubCiFixError
 from integrations.github.tools.ci_fix.gh import run_gh_json
 from integrations.github.tools.ci_repair_demo.tool import finish_ci_repair_demo, seed_ci_repair_demo
 from integrations.github.tools.ci_repair_loop.credentials import configured_token
@@ -182,11 +183,10 @@ def _failed(exc: Exception) -> dict[str, Any]:
     if isinstance(exc, GitHubCiFixError):
         # The stable kind, not the message: the repair's own reads word theirs
         # as "no push was made", which this later read cannot know.
-        return {
-            "ok": False,
-            "error": f"Could not run the CI repair demo: {exc.kind}.",
-            "error_kind": exc.kind,
-        }
+        error = f"Could not run the CI repair demo: {exc.kind}."
+        if exc.kind == ERR_GH_UNAVAILABLE and find_gh() is None:
+            error = f"{error} {gh_missing_message()}"
+        return {"ok": False, "error": error, "error_kind": exc.kind}
     return {"ok": False, "error": f"Could not run the CI repair demo: {type(exc).__name__}."}
 
 

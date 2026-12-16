@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from integrations.github.client import resolve_github_token
+from integrations.github.gh_binary import find_gh, gh_missing_message
 from integrations.github.tools.github_cli.api_policy import denied_gh_api_call
 
 DEFAULT_TIMEOUT_SECONDS = 60
@@ -288,10 +288,11 @@ def run_gh(
             "stderr": "",
         }
 
-    if shutil.which("gh") is None:
+    gh = find_gh()
+    if gh is None:
         return {
             "ok": False,
-            "error": "The GitHub CLI (`gh`) is not installed or not on PATH.",
+            "error": gh_missing_message(),
             "error_type": "missing_binary",
             "argv": build_gh_argv(args=args, repo=repo),
             "exit_code": None,
@@ -310,7 +311,7 @@ def run_gh(
 
     try:
         completed = subprocess.run(
-            argv,
+            [gh, *argv[1:]],
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
