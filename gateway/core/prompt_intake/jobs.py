@@ -558,6 +558,16 @@ class PromptQueue:
         self._save(record)
         return job
 
+    def in_flight(self) -> int:
+        """Prompts this task is saving, queued or running; stopping it now cuts them off."""
+        with self._lock:
+            unsettled = sum(
+                1
+                for job_id, job in self._jobs.items()
+                if not job.settled and job_id not in self._foreign
+            )
+            return unsettled + self._reserved
+
     def bind_session(self, job: PromptJob, session_id: str, *, hosted: bool = False) -> bool:
         """Hold ``session_id`` for the running ``job`` and record it as the job's session.
 

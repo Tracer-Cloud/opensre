@@ -51,6 +51,26 @@ def test_a_prompt_is_queued_and_its_result_can_be_read_back(queue: PromptQueue) 
     assert job is not None and job.prompt == "which tasks run?" and job.context == {"repo": "o/r"}
 
 
+def test_health_counts_a_prompt_until_it_settles(queue: PromptQueue) -> None:
+    # Arrange: the hosted refresh reads this before it replaces the gateway
+    client = TestClient(webapp.app, client=_LOOPBACK, base_url="http://127.0.0.1")
+
+    def in_flight() -> int:
+        return client.get("/health").json()["prompts_in_flight"]
+
+    # Act
+    idle = in_flight()
+    client.post("/v1/prompt", json={"prompt": "which tasks run?"})
+    queued = in_flight()
+    job = queue.take(timeout_seconds=0)
+    running = in_flight()
+    assert job is not None
+    queue.finish(job, "two")
+
+    # Assert
+    assert (idle, queued, running, in_flight()) == (0, 1, 1, 0)
+
+
 @pytest.mark.parametrize(
     ("body", "status", "code"),
     [

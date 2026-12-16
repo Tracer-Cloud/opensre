@@ -23,7 +23,7 @@ import uuid
 from http import HTTPStatus
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from config.constants.gateway import (
@@ -164,6 +164,12 @@ def _queue_full() -> _Refused:
         HTTPStatus.SERVICE_UNAVAILABLE,
         retry_after=PROMPT_QUEUE_FULL_RETRY_AFTER_SECONDS,
     )
+
+
+def prompts_in_flight(app: FastAPI) -> int:
+    """Prompts ``app`` has not settled yet; 0 when only the web app runs."""
+    queue = getattr(app.state, "prompt_queue", None)
+    return queue.in_flight() if isinstance(queue, PromptQueue) else 0
 
 
 def _ready_queue(request: Request) -> PromptQueue:

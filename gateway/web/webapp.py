@@ -24,6 +24,7 @@ from gateway.core.process.readiness import is_gateway_ready
 from gateway.core.process.shutdown_record import PREVIOUS_SHUTDOWN_COMPONENT
 from gateway.core.process.state_counts import read_state_counts
 from gateway.web.loop_routes import router as loop_router
+from gateway.web.prompt_routes import prompts_in_flight
 from gateway.web.prompt_routes import router as prompt_router
 from infrastructure.alert_intake import router as alert_router
 from infrastructure.process.boot import WEB_PROFILE
@@ -49,6 +50,8 @@ class HealthResponse(BaseModel):
     #: Scheduled executions this process is running. Stopping it now kills them,
     #: so the hosted refresh waits for a later run while this is above zero.
     scheduled_runs_in_flight: int
+    #: Prompts from the app this process is queueing or running, for the same reason.
+    prompts_in_flight: int
 
 
 # No generated docs or route schema: this port faces the network.
@@ -83,6 +86,7 @@ def get_health_response() -> HealthResponse:
         scheduled_tasks=counts.scheduled_tasks,
         previous_shutdown=previous_shutdown,
         scheduled_runs_in_flight=default_claim_lease_renewer.in_flight(),
+        prompts_in_flight=prompts_in_flight(app),
     )
 
 
