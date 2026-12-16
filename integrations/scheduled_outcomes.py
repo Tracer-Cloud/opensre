@@ -33,9 +33,9 @@ class ScheduledOutcomes:
     as a failure too.
     A free-form task loop (its own task text, no repository target or skill) has
     no tools that report outcomes, so its delivered reply is its result: a push or
-    GitHub write is done work, anything else a no-op, and a note-only reply is a
-    quiet no-op unless a tool failed without reporting an outcome (a nonzero
-    shell exit included).
+    GitHub write is done work, anything else a no-op. A note-only reply is a quiet
+    no-op; when a tool failed without reporting an outcome (a nonzero shell exit
+    included) or something was written, the note is delivered instead.
     """
 
     def __init__(
@@ -44,8 +44,8 @@ class ScheduledOutcomes:
         self._outcomes: dict[str, WorkOutcome] = {}
         self._lock = Lock()
         self._bound_target = bound_target
-        #: A tool ran and failed without a work outcome, so nothing vouches for it.
-        self._unverified_failure = False
+        #: Calls that failed without a work outcome, so nothing vouches for them.
+        self._unverified_failures = 0
         self._stateless = stateless
         self._free_form = free_form
         #: The pushes and GitHub writes a stateless or free-form tick's tools made.
@@ -58,7 +58,7 @@ class ScheduledOutcomes:
             judged_by_tools = self._stateless or self._free_form
             if result.is_error or (judged_by_tools and call_failed(result)):
                 with self._lock:
-                    self._unverified_failure = True
+                    self._unverified_failures += 1
             elif judged_by_tools and is_remote_write(request, result):
                 action = describe_tool_action(request, result) or request.tool_call.name
                 with self._lock:
@@ -72,29 +72,35 @@ class ScheduledOutcomes:
         with self._lock:
             self._outcomes[key] = outcome
 
-    def report(self, turn: TurnResult, *, agent_mode: bool, text: str | None = None) -> TaskReport:
+    def report(
+        self, turn: TurnResult, *, agent_mode: bool, text: str | None = None, note: str = ""
+    ) -> TaskReport:
         """Require work evidence for agent tasks and a complete response for report tasks.
 
         A free-form agent task needs only a complete response; its writes mark it
         as having done work.
 
         ``text`` is the reply to deliver when the runner kept part of the turn's
-        reply back; it defaults to the whole reply.
+        reply back; it defaults to the whole reply. ``note`` is that kept part.
         """
         text = turn.primary_response_text if text is None else text
         with self._lock:
             outcomes = tuple(self._outcomes.values())
-            unverified_failure = self._unverified_failure
+            failures = self._unverified_failures
             remote_writes = tuple(self._remote_writes)
+        unverified_failure = failures > 0
         # A stateless tick that found nothing to act on replies with one word and
         # delivers nothing; after a failed tool call that word proves nothing.
         idle_reply = self._stateless and _is_idle_reply(text)
         idle = idle_reply and not remote_writes and not unverified_failure
         if idle_reply and not remote_writes:
             text = ""
-        # A free-form tick with nothing to act on replies with only its note.
+        # A free-form tick with nothing to act on replies with only its note. One
+        # that cannot stay quiet delivers the note, with the failures beside it.
         if self._free_form and not text:
             idle = not remote_writes and not unverified_failure
+            if note and not idle:
+                text = _with_failures(note, failures)
         # A sweep picks its targets each tick, so a fork or closed PR it reached
         # is one ineligible target, not a reason to stop repairing the rest.
         sweep = not self._bound_target
@@ -159,6 +165,14 @@ class ScheduledOutcomes:
         if stop_schedule:
             text += "\n\nSchedule paused: the repair target requires attention before retrying."
         return TaskReport(text, outcome=outcome, stop_schedule=stop_schedule)
+
+
+def _with_failures(note: str, failures: int) -> str:
+    """The note to deliver, naming how many tool calls failed on the way to it."""
+    if not failures:
+        return note
+    calls = "1 tool call" if failures == 1 else f"{failures} tool calls"
+    return f"{note}\n\n{calls} failed during this run."
 
 
 def _is_idle_reply(text: str) -> bool:
