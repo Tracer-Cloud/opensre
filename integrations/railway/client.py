@@ -28,12 +28,20 @@ class RailwayOperationError(RuntimeError):
 
 
 def railway_config_from_sources(sources: Mapping[str, object] | None) -> RailwayIntegrationConfig:
+    """Read the Railway config from a tool's sources.
+
+    Sources also carry keys that are not config (``connection_verified``), which
+    the strict model would refuse.
+    """
     source = (sources or {}).get("railway")
     if not isinstance(source, dict):
         return RailwayIntegrationConfig()
     raw_config = source.get("config")
     config = raw_config if isinstance(raw_config, dict) else source
-    return RailwayIntegrationConfig.model_validate(config)
+    fields = RailwayIntegrationConfig.model_fields
+    return RailwayIntegrationConfig.model_validate(
+        {key: value for key, value in config.items() if key in fields}
+    )
 
 
 class RailwayClient:

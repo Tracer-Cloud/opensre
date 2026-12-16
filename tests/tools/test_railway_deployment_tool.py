@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import sys
 from typing import Any
 
+from core.tool.execution import availability_view
+from integrations.config_models import RailwayIntegrationConfig
 from integrations.railway.tools.railway_deployment_tool.inspect_tool import (
     _map_inspect_railway_deployment,
     inspect_railway_deployment,
@@ -81,3 +84,15 @@ class TestMapInspectRailwayDeployment:
         _map_inspect_railway_deployment(evidence, {"status": "failed", "error": "not found"}, {})
 
         assert "catalog_entries" not in evidence
+
+
+def test_availability_reads_a_source_resolved_from_the_environment() -> None:
+    # Arrange: the turn marks every resolved source with keys that are not config
+    sources = availability_view(
+        {"railway": RailwayIntegrationConfig(token="rw_test", railway_path=sys.executable)}
+    )
+
+    # Act / Assert
+    assert inspect_railway_deployment.is_available(sources) is True
+    config = inspect_railway_deployment.extract_params(sources)["railway_config"]
+    assert isinstance(config, RailwayIntegrationConfig) and config.token == "rw_test"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 import pytest
 from rich.console import Console
@@ -271,6 +272,37 @@ def test_registry_agent_tools_exclude_unavailable_tool() -> None:
     ctx = ActionToolScope(session=session, console=Console(force_terminal=False))
     names = {tool.name for tool in get_action_tools_from_integrations_view(ctx)}
     assert "slash_invoke" not in names
+
+
+def test_a_tool_whose_availability_check_raises_is_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    def _tool(name: str, is_available: Callable[[dict[str, dict]], bool]) -> RegisteredTool:
+        return RegisteredTool(
+            name=name,
+            description=name,
+            input_schema={"type": "object", "properties": {}},
+            source="system",
+            run=lambda: {},
+            is_available=is_available,
+        )
+
+    def _broken(_sources: dict[str, dict]) -> bool:
+        raise ValueError("Unexpected field 'connection_verified'")
+
+    tools = [_tool("broken_tool", _broken), _tool("working_tool", lambda _sources: True)]
+    monkeypatch.setattr(
+        "core.agent_harness.tools.action_tools._registered_single_turn_tools",
+        lambda: {tool.name: tool for tool in tools},
+    )
+
+    # Act
+    names = {tool.name for tool in _action_tools(Session())}
+
+    # Assert
+    assert "working_tool" in names
+    assert "broken_tool" not in names
 
 
 def test_session_goal_control_tool_is_registered() -> None:
