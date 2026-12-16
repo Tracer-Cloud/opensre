@@ -350,6 +350,8 @@ class PromptQueue:
         self._reread_at: dict[str, float] = {}
         #: Follow-ups whose claim on their question is being written to the store.
         self._claiming: set[str] = set()
+        #: Prompts whose outcome is being written to the store.
+        self._settling: set[str] = set()
         #: Submissions with a request id whose record is being written, by that id.
         self._in_flight: dict[str, PromptJob] = {}
         #: Settled jobs dropped by retention, kept until the worker retires their sessions.
@@ -559,14 +561,14 @@ class PromptQueue:
         return job
 
     def in_flight(self) -> int:
-        """Prompts this task is saving, queued or running; stopping it now cuts them off."""
+        """Prompts queued, running or being saved here; stopping this task cuts them off."""
         with self._lock:
-            unsettled = sum(
+            unfinished = sum(
                 1
                 for job_id, job in self._jobs.items()
-                if not job.settled and job_id not in self._foreign
+                if job_id in self._settling or not (job.settled or job_id in self._foreign)
             )
-            return unsettled + self._reserved
+            return unfinished + self._reserved
 
     def bind_session(self, job: PromptJob, session_id: str, *, hosted: bool = False) -> bool:
         """Hold ``session_id`` for the running ``job`` and record it as the job's session.
@@ -773,6 +775,8 @@ class PromptQueue:
         failed_integrations: tuple[str, ...] = (),
     ) -> None:
         now = self._clock()
+        with self._lock:
+            self._settling.add(job.id)
         with job._lock:
             job.state = state
             job.answer = answer
@@ -789,7 +793,11 @@ class PromptQueue:
             self._free_keys(job)
         # The prompt is already accepted: a failed save is logged and the caller still
         # reads the outcome from memory; only a restart before the next save loses it.
-        self._save(record)
+        try:
+            self._save(record)
+        finally:
+            with self._lock:
+                self._settling.discard(job.id)
 
     def _save(self, *records: dict[str, Any]) -> bool:
         """Hand records to the store, without the queue lock; whether all were saved."""

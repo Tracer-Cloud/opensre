@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -54,6 +56,34 @@ def test_a_full_queue_refuses_and_a_taken_job_is_running() -> None:
     assert first is not None and second is None and third is not None
     assert taken is first and taken.state is PromptState.RUNNING
     assert queue.get(first.id) is first
+
+
+def test_work_in_flight_lasts_until_the_outcome_is_saved_and_is_counted_by_its_owner_only(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a store that notes what the queue counts while each record is written
+    path = tmp_path / "prompt-jobs.jsonl"
+    counted: list[int] = []
+
+    class _Store(JsonlPromptJobStore):
+        def save(self, record: Mapping[str, Any]) -> bool:
+            counted.append(queue.in_flight())
+            return super().save(record)
+
+    queue = PromptQueue(store=_Store(path))
+
+    # Act
+    job = queue.submit("which tasks run?", context={}, actor="a")  # saved as queued
+    assert job is not None
+    queue.take(timeout_seconds=0.01)  # saved as running
+    beside = PromptQueue(store=JsonlPromptJobStore(path))
+    owner_counts, other_counts = queue.in_flight(), beside.in_flight()
+    queue.finish(job, "two")  # saved as done
+
+    # Assert
+    assert counted == [1, 1, 1]
+    assert (owner_counts, other_counts) == (1, 0)
+    assert queue.in_flight() == 0
 
 
 def test_a_settled_result_is_forgotten_after_the_retention_window() -> None:
