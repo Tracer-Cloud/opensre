@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from typing import Any, Protocol
 
@@ -13,10 +14,14 @@ from infrastructure.harness_providers import (
     resolve_surface_tool_map,
     resolve_surface_tools,
 )
-from infrastructure.observability.trace.redaction import redact_sensitive
+from infrastructure.observability.errors.boundary import report_exception
+
+logger = logging.getLogger(__name__)
 
 _ACTION_SESSION_SOURCE = "_action_session"
 _SINGLE_TURN_TOOL_SURFACES = (ToolSurface.ACTION, ToolSurface.CHAT)
+#: Tools whose broken check was already reported; the checks run on every turn.
+_reported_checks: set[str] = set()
 
 
 class _IntegrationsSessionView(Protocol):
@@ -61,7 +66,9 @@ def get_action_tools_from_integrations_view(
 ) -> list[RegisteredTool]:
     """Return action and chat tools available to the single turn agent.
 
-    Tools bridged from configured MCP servers are appended after the registry's.
+    A tool whose availability check raises is reported and left out, so one
+    broken integration never fails the turn. Tools bridged from configured MCP
+    servers are appended after the registry's.
     """
     sources = _sources_for_view(view, resolved_integrations)
     tools: list[RegisteredTool] = []
@@ -70,10 +77,8 @@ def get_action_tools_from_integrations_view(
             if not candidate.is_available(sources):
                 continue
         except Exception as exc:
-            safe_sources = redact_sensitive(sources)
-            raise RuntimeError(
-                f"{candidate.name} availability check failed for sources {safe_sources!r}: {exc}"
-            ) from exc
+            _report_failed_check(candidate.name, exc)
+            continue
         tools.append(candidate)
     names = {tool.name for tool in tools}
     tools.extend(
@@ -82,6 +87,20 @@ def get_action_tools_from_integrations_view(
         if tool.name not in names
     )
     return tools
+
+
+def _report_failed_check(tool_name: str, exc: Exception) -> None:
+    """Report a tool whose availability check raised, once per process."""
+    if tool_name in _reported_checks:
+        return
+    _reported_checks.add(tool_name)
+    report_exception(
+        exc,
+        logger=logger,
+        message=f"{tool_name} left out of the turn: its availability check failed",
+        severity="warning",
+        tags={"surface": "tool", "tool_name": tool_name},
+    )
 
 
 def _registered_single_turn_tools() -> dict[str, RegisteredTool]:
