@@ -11,7 +11,7 @@ _PINNED = re.compile(r"@[0-9a-f]{40}$")
 
 
 def test_every_external_action_is_pinned_to_a_commit() -> None:
-    files = [*_GITHUB.glob("workflows/*.yml"), *_GITHUB.glob("actions/*/action.yml")]
+    files = [path for path in _GITHUB.rglob("*") if path.suffix in {".yml", ".yaml"}]
     used = [(path.name, ref) for path in files for ref in _USES.findall(path.read_text("utf-8"))]
     assert used
     loose = [
