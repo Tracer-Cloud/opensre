@@ -671,6 +671,21 @@ def _tool_result_to_dict(result: types.CallToolResult) -> dict[str, Any]:
                         "mime_type": resource.mime_type,
                     }
                 )
+        elif isinstance(item, types.ResourceLink):
+            link_item: dict[str, Any] = {
+                "type": "resource_link",
+                "uri": str(item.uri),
+                "name": item.name,
+            }
+            if item.title is not None:
+                link_item["title"] = item.title
+            if item.description is not None:
+                link_item["description"] = item.description
+            if item.mime_type is not None:
+                link_item["mime_type"] = item.mime_type
+            if item.size is not None:
+                link_item["size"] = item.size
+            content_items.append(link_item)
         else:
             content_items.append({"type": getattr(item, "type", "unknown")})
 
