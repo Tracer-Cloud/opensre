@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 from mcp import types as mcp_types
+from pydantic import ValidationError
 from rich.console import Console
 
 import integrations.github.mcp as github_mcp_module
@@ -989,6 +990,55 @@ def test_build_github_mcp_config_strips_persisted_username_metadata() -> None:
     )
     assert config.auth_token == "gho_test"
     assert "username" not in config.model_fields_set
+
+
+def test_verify_github_accepts_selected_webapp_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from integrations.github.connections import select_github_connection
+    from integrations.github.verifier import verify_github
+
+    credentials = {"auth_token": "gho_test", "connection_id": "app-connection"}
+    selected = select_github_connection(
+        {
+            "_all_github_instances": [
+                {
+                    "connection_origin": "webapp",
+                    "connection_id": "app-connection",
+                    "available": True,
+                    "config": credentials,
+                }
+            ]
+        },
+        "app-connection",
+    )
+    original = dict(selected["github"])
+    validated: list[github_mcp_module.GitHubMCPConfig] = []
+
+    def validate_config(
+        config: github_mcp_module.GitHubMCPConfig,
+    ) -> github_mcp_module.GitHubMCPValidationResult:
+        validated.append(config)
+        return github_mcp_module.GitHubMCPValidationResult(ok=True, detail="validated")
+
+    monkeypatch.setattr("integrations.github.verifier.validate_github_mcp_config", validate_config)
+
+    verdict = verify_github("remote", selected["github"])
+
+    assert verdict["status"] == "passed"
+    assert len(validated) == 1
+    assert validated[0].auth_token == "gho_test"
+    assert validated[0].connection_id == "app-connection"
+    assert "connection_origin" not in validated[0].model_dump()
+    assert selected["github"] == original
+    assert selected["github"]["connection_origin"] == "webapp"
+
+
+def test_build_github_mcp_config_still_rejects_unknown_fields() -> None:
+    with pytest.raises(ValidationError, match="Unexpected field 'auth_tokne'"):
+        github_mcp_module.build_github_mcp_config(
+            {"connection_origin": "webapp", "auth_tokne": "gho_test"}
+        )
 
 
 @pytest.mark.asyncio
