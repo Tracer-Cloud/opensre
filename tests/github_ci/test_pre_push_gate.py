@@ -11,7 +11,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / ".github" / "ci"))
 
-from check_catalog import Check, quality_checks  # noqa: E402
+from check_catalog import Check, quality_checks, quick_checks  # noqa: E402
 from git_changes import changed_files  # noqa: E402
 from run_checks import run_checks  # noqa: E402
 from test_scope_rules import RULES, select_tests  # noqa: E402
@@ -277,4 +277,57 @@ def test_snapshot_diff_failure_blocks_with_recovery_advice(
     head = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
     assert _validate(tmp_path, head, "refs/heads/missing") == 1
     assert "Fetch the remote base" in capsys.readouterr().err
+    assert len(_git(tmp_path, "worktree", "list", "--porcelain").stdout.split("worktree ")) == 2
+
+
+def test_quick_checks_batches_large_path_lists_in_order(tmp_path: Path) -> None:
+    files = [f"pkg_{index:02d}/module_with_long_name_{index:02d}.py" for index in range(12)]
+    for rel in files:
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.touch()
+
+    checks = quick_checks(files, root=tmp_path, max_command_chars=400)
+    lint_checks = [check for check in checks if check.name.startswith("lint")]
+    format_checks = [check for check in checks if check.name.startswith("format")]
+    assert len(lint_checks) > 1
+    assert len(format_checks) > 1
+    assert [check.name for check in lint_checks] == [
+        f"lint-{i}" for i in range(1, len(lint_checks) + 1)
+    ]
+    assert [check.name for check in format_checks] == [
+        f"format-{i}" for i in range(1, len(format_checks) + 1)
+    ]
+    assert [arg for check in lint_checks for arg in check.args[4:]] == files
+    assert [arg for check in format_checks for arg in check.args[5:]] == files
+
+
+def test_snapshot_without_base_handles_command_line_overflow_end_to_end(tmp_path: Path) -> None:
+    """Initial pushes without a remote base validate all tracked Python files without WinError 206."""
+    from pre_push import _validate
+
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.name", "Gate test")
+    _git(tmp_path, "config", "user.email", "gate@example.invalid")
+
+    # Exceed Windows's 32,767-character CreateProcess command-line limit across tracked files.
+    pkg = tmp_path / "very_long_package_directory_for_command_line_limit_regression"
+    pkg.mkdir()
+    for index in range(600):
+        (pkg / f"module_padding_for_command_line_test_{index:04d}.py").write_text(
+            f"VALUE_{index} = {index}\n", encoding="utf-8"
+        )
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "initial large commit")
+    clean_head = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    assert _validate(tmp_path, clean_head, None) == 0
+
+    # A lint failure in the final alphabetical batch must still block the push.
+    (pkg / "zzz_broken_module_in_last_batch.py").write_text(
+        "value = missing_name\n", encoding="utf-8"
+    )
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "broken tail batch")
+    broken_head = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    assert _validate(tmp_path, broken_head, None) == 1
     assert len(_git(tmp_path, "worktree", "list", "--porcelain").stdout.split("worktree ")) == 2
