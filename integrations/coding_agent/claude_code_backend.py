@@ -30,7 +30,7 @@ from integrations.llm_cli.binary_resolver import (
     default_cli_fallback_paths,
     resolve_cli_binary,
 )
-from integrations.llm_cli.claude_code import ClaudeCodeAdapter
+from integrations.llm_cli.claude_code import ClaudeCodeAdapter, unsupported_flag_upgrade_hint
 from integrations.llm_cli.env_overrides import (
     ANTHROPIC_CLI_ENV_KEYS,
     CLAUDE_CLI_ENV_PREFIXES,
@@ -110,7 +110,11 @@ def run(
     )
     if reader is not None and reader.result_text:
         # Streamed stdout is JSON events; the agent's own account is the result event.
-        return replace(result, summary=reader.result_text)
+        result = replace(result, summary=reader.result_text)
+    if not result.success and result.error:
+        hint = unsupported_flag_upgrade_hint(result.error)
+        if hint:
+            return replace(result, error=f"{result.error} ({hint})")
     return result
 
 

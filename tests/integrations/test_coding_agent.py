@@ -267,6 +267,23 @@ def test_claude_code_backend_non_git_workspace_fails(
 
 @patch(_POPEN)
 @patch(_GIT_RUN, side_effect=_git_run_side_effect)
+@patch("integrations.coding_agent.claude_code_backend._resolve_binary")
+def test_claude_code_backend_adds_upgrade_hint_on_unknown_flag(
+    mock_resolve: MagicMock, _mock_git: MagicMock, mock_popen: MagicMock, tmp_path: Path
+) -> None:
+    mock_resolve.return_value = "/usr/bin/claude"
+    fake_proc = _FakePopen(stdout="", returncode=1)
+    fake_proc.stderr = io.StringIO("error: unknown option '--no-session-persistence'\n")
+    mock_popen.return_value = fake_proc
+
+    result = claude_code_backend.run("fix bug", workspace=str(tmp_path), model=None, timeout_sec=60)
+    assert result.success is False
+    assert "unknown option '--no-session-persistence'" in (result.error or "")
+    assert "upgrade Claude Code to >= 2.1.111" in (result.error or "")
+
+
+@patch(_POPEN)
+@patch(_GIT_RUN, side_effect=_git_run_side_effect)
 @patch("integrations.coding_agent.codex_backend._resolve_binary")
 def test_codex_backend_builds_workspace_write_argv(
     mock_resolve: MagicMock, _mock_git: MagicMock, mock_popen: MagicMock, tmp_path: Path
