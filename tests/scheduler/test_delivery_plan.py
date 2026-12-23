@@ -191,3 +191,60 @@ class TestOnlyFilter:
         plan = resolve_delivery_plan(task, only=frozenset({(Provider.SLACK, "")}))
 
         assert "carrier_pigeon" in plan.error
+
+
+class TestSecondaryChannelIsolation:
+    """Secondary channels must not inherit the primary provider's chat_id."""
+
+    def test_secondary_channels_do_not_inherit_primary_chat_id_and_retry_matches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "infrastructure.scheduling.scheduler.delivery_plan.resolve_slack_credentials",
+            lambda _params: {"access_token": "xoxb-test"},
+        )
+        task = _task(
+            provider=Provider.SLACK,
+            chat_id="C12345",
+            params={LOOP_CHANNELS_PARAM: "slack,discord,rocketchat"},
+        )
+
+        keys = configured_target_keys(task)
+        plan = resolve_delivery_plan(task)
+
+        assert keys == (
+            (Provider.SLACK, "C12345"),
+            (Provider.DISCORD, ""),
+            (Provider.ROCKETCHAT, ""),
+        )
+        assert [(t.provider, t.chat_id) for t in plan.targets] == list(keys)
+        assert [(t.task.provider, t.task.chat_id) for t in plan.targets] == list(keys)
+
+        discord_only = frozenset(key for key in keys if key[0] is Provider.DISCORD)
+        retry_plan = resolve_delivery_plan(task, only=discord_only)
+        assert retry_plan.error == ""
+        assert [(t.provider, t.chat_id) for t in retry_plan.targets] == [(Provider.DISCORD, "")]
+
+    def test_primary_secondary_provider_retains_its_own_chat_id(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "infrastructure.scheduling.scheduler.delivery_plan.resolve_slack_credentials",
+            lambda _params: {"access_token": "xoxb-test"},
+        )
+        monkeypatch.setattr(
+            "infrastructure.scheduling.scheduler.delivery.resolve_slack_default_chat_id",
+            lambda _params: "C0123ABCD",
+        )
+        task = _task(
+            provider=Provider.DISCORD,
+            chat_id="D999",
+            params={LOOP_CHANNELS_PARAM: "discord,slack"},
+        )
+
+        plan = resolve_delivery_plan(task)
+
+        assert [(t.provider, t.chat_id) for t in plan.targets] == [
+            (Provider.DISCORD, "D999"),
+            (Provider.SLACK, "C0123ABCD"),
+        ]
