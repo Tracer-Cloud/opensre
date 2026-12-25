@@ -135,6 +135,7 @@ LLMProvider = Literal[
     "antigravity-cli",
     "opencode",
     "kimi",
+    "mcode",
     "copilot",
     "grok-cli",
     "pi",

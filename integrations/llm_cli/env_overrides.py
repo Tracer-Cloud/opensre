@@ -129,6 +129,7 @@ GEMINI_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("GEMINI_", "GOOGLE_")
 ANTIGRAVITY_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("ANTIGRAVITY_", "GEMINI_", "GOOGLE_")
 OPENCODE_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("OPENCODE_",)
 KIMI_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("KIMI_",)
+MINIMAX_CODE_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("MINIMAX_", "MAVIS_")
 PI_CLI_ENV_PREFIXES: Final[tuple[str, ...]] = ("PI_",)
 
 

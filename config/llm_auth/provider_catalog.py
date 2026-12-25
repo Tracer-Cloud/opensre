@@ -314,6 +314,14 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
         allow_custom_models=True,
     ),
     ProviderSpec(
+        value="mcode",
+        label="MiniMax Code CLI",
+        credential_kind=CredentialKind.CLI,
+        model_env="MCODE_MODEL",
+        cli_model_env="MCODE_MODEL",
+        allow_custom_models=True,
+    ),
+    ProviderSpec(
         value="copilot",
         label="GitHub Copilot CLI",
         credential_kind=CredentialKind.CLI,
