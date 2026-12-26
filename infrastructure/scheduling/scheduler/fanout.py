@@ -81,7 +81,13 @@ def deliver_plan(plan: DeliveryPlan, message: str, deliver_one: DeliverOne) -> F
     attempts = _MAX_DELIVERY_ATTEMPTS if plan.fanned_out else 1
     outcomes: tuple[DeliveryOutcome, ...]
     if len(plan.targets) == 1:
-        outcomes = (_deliver_target(plan.targets[0], message, deliver_one, attempts),)
+        target = plan.targets[0]
+        try:
+            outcome = _deliver_target(target, message, deliver_one, attempts)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Delivery to %s raised", target.label(), exc_info=True)
+            outcome = _failure(target, type(exc).__name__, attempts=0)
+        outcomes = (outcome,)
     else:
         outcomes = _deliver_concurrently(plan.targets, message, deliver_one, attempts)
     return FanOutResult(outcomes=outcomes, status=_status_for(outcomes))
