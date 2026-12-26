@@ -37,7 +37,7 @@ Each provider has two model roles:
 | OpenAI API key | `LLM_PROVIDER=openai`<br />`OPENAI_API_KEY` | Reasoning: `gpt-5.4-mini`<br />Toolcall: `gpt-5.4-mini` |
 | OpenRouter | `LLM_PROVIDER=openrouter`<br />`OPENROUTER_API_KEY` | Reasoning: `openrouter/auto`<br />Toolcall: `openrouter/auto` |
 | TrustedRouter | `LLM_PROVIDER=trustedrouter`<br />`TRUSTEDROUTER_API_KEY` | Reasoning: `trustedrouter/auto`<br />Toolcall: `trustedrouter/auto` |
-| Straitly | `LLM_PROVIDER=straitly`<br />`STRAITLY_API_KEY` | Reasoning: `claude-sonnet-5-5`<br />Toolcall: `deepseek/deepseek-v4-1-flash-1017` |
+| MartLLM | `LLM_PROVIDER=martllm`<br />`MARTLLM_API_KEY` | Reasoning: `openai/gpt-6.1-sol`<br />Toolcall: `deepseek/deepseek-v4.1-flash-1214` |
 | DeepSeek | `LLM_PROVIDER=deepseek`<br />`DEEPSEEK_API_KEY` | Reasoning: `deepseek-v4-pro`<br />Toolcall: `deepseek-v4-flash` |
 | Google Gemini API key | `LLM_PROVIDER=gemini`<br />`GEMINI_API_KEY` | Reasoning: `gemini-3.1-pro-preview`<br />Toolcall: `gemini-3.1-flash-lite` |
 | NVIDIA NIM | `LLM_PROVIDER=nvidia`<br />`NVIDIA_API_KEY` | Reasoning: `meta/llama-3.1-405b-instruct`<br />Toolcall: `meta/llama-3.1-8b-instruct` |
@@ -158,7 +158,7 @@ request; OpenSRE still handles schema cleanup, retries, and message replay.
 | `bedrock` | boto3 / AnthropicBedrock / Converse | `bedrock/<model-id>` | Opt-in; uses AWS credentials |
 | `openrouter` | OpenAI-compatible SDK | `openai/<model>` + OpenRouter base URL | Opt-in |
 | `trustedrouter` | OpenAI-compatible SDK | `openai/<model>` + TrustedRouter base URL | Opt-in |
-| `straitly` | OpenAI-compatible SDK | `openai/<model>` + Straitly base URL | Opt-in |
+| `martllm` | OpenAI-compatible SDK | `openai/<model>` + MartLLM base URL | Opt-in |
 | `deepseek` | OpenAI-compatible SDK | `openai/<model>` + DeepSeek base URL | Opt-in |
 | `gemini` | OpenAI-compatible SDK | `openai/<model>` + Gemini base URL | Opt-in |
 | `nvidia` | OpenAI-compatible SDK | `openai/<model>` + NVIDIA NIM base URL | Opt-in |
@@ -372,7 +372,7 @@ export ANTHROPIC_TOOLCALL_MODEL=claude-haiku-4-5-20251001
 Default provider. Uses the Anthropic Python SDK. Get an API key at
 [console.anthropic.com](https://console.anthropic.com/).
 
-Claude Sonnet 5.5 (`claude-sonnet-5-5`), Claude Opus 5.5 (`claude-opus-5-5`),
+Claude Sonnet 5.5 (`openai/gpt-6.1-sol`), Claude Opus 5.5 (`claude-opus-5-5`),
 Claude Fable 5.1 (`claude-fable-5-1`), and Claude Fable 5 (`claude-fable-5`) are
 also available (`/model set <model>`, onboarding, or the Claude Code CLI provider).
 Arbitrary unlisted model IDs are not automatically supported because direct
@@ -549,22 +549,22 @@ The full catalog is at
 
 </Accordion>
 
-<Accordion title="Straitly">
+<Accordion title="MartLLM">
 
 ```bash
-export LLM_PROVIDER=straitly
-export STRAITLY_API_KEY=sk-...
+export LLM_PROVIDER=martllm
+export MARTLLM_API_KEY=sk-...
 # Optional override (single value applies to all roles if set):
-export STRAITLY_MODEL=claude-sonnet-5-5
+export MARTLLM_MODEL=openai/gpt-6.1-sol
 # Or per role:
-export STRAITLY_REASONING_MODEL=claude-sonnet-5-5
-export STRAITLY_TOOLCALL_MODEL=deepseek/deepseek-v4-1-flash-1017
+export MARTLLM_REASONING_MODEL=openai/gpt-6.1-sol
+export MARTLLM_TOOLCALL_MODEL=deepseek/deepseek-v4.1-flash-1214
 ```
 
-OpenAI-compatible gateway. Base URL: `https://api.straitly.ai/v1`; keys at
-[straitly.ai/app/keys](https://straitly.ai/app/keys). Use model ids exactly as
-listed by `GET /v1/models`. Defaults are `claude-sonnet-5-5` for reasoning and
-`deepseek/deepseek-v4-1-flash-1017` for toolcall and classification.
+OpenAI-compatible gateway. Base URL: `https://api.martllm.com/v1`; keys at
+[martllm.com/dashboard/keys](https://martllm.com/dashboard/keys). Use model ids exactly as
+listed by `GET /v1/models`. Defaults are `openai/gpt-6.1-sol` for reasoning and
+`deepseek/deepseek-v4.1-flash-1214` for toolcall and classification.
 
 </Accordion>
 

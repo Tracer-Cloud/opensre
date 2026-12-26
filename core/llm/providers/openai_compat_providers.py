@@ -7,7 +7,7 @@ from typing import Any, Final
 
 from config.constants.llm import (
     CUSTOM_OPENAI_API_KEY_ENV,
-    STRAITLY_API_KEY_ENV,
+    MARTLLM_API_KEY_ENV,
     TRUSTEDROUTER_API_KEY_ENV,
 )
 from config.llm_models import (
@@ -18,6 +18,8 @@ from config.llm_models import (
     GEMINI_LLM_CONFIG,
     GROQ_BASE_URL,
     GROQ_LLM_CONFIG,
+    MARTLLM_BASE_URL,
+    MARTLLM_LLM_CONFIG,
     MINIMAX_BASE_URL,
     MINIMAX_LLM_CONFIG,
     NVIDIA_BASE_URL,
@@ -25,8 +27,6 @@ from config.llm_models import (
     OLLAMA_LLM_CONFIG,
     OPENROUTER_BASE_URL,
     OPENROUTER_LLM_CONFIG,
-    STRAITLY_BASE_URL,
-    STRAITLY_LLM_CONFIG,
     TRUSTEDROUTER_BASE_URL,
     TRUSTEDROUTER_LLM_CONFIG,
     LLMModelConfig,
@@ -72,11 +72,11 @@ OPENAI_COMPATIBLE_PROVIDERS: Final[dict[str, OpenAICompatProvider]] = {
         TRUSTEDROUTER_API_KEY_ENV,
         "trustedrouter",
     ),
-    "straitly": OpenAICompatProvider(
-        STRAITLY_LLM_CONFIG,
-        STRAITLY_BASE_URL,
-        STRAITLY_API_KEY_ENV,
-        "straitly",
+    "martllm": OpenAICompatProvider(
+        MARTLLM_LLM_CONFIG,
+        MARTLLM_BASE_URL,
+        MARTLLM_API_KEY_ENV,
+        "martllm",
     ),
     "deepseek": OpenAICompatProvider(
         DEEPSEEK_LLM_CONFIG,

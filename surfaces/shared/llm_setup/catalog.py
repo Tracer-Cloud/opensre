@@ -14,7 +14,7 @@ from config.constants.llm import (
     CUSTOM_ANTHROPIC_BASE_URL_ENV,
     CUSTOM_OPENAI_API_KEY_ENV,
     CUSTOM_OPENAI_BASE_URL_ENV,
-    STRAITLY_API_KEY_ENV,
+    MARTLLM_API_KEY_ENV,
     TRUSTEDROUTER_API_KEY_ENV,
 )
 from config.llm_auth.provider_catalog import CredentialKind, require_provider_spec
@@ -28,12 +28,12 @@ from config.llm_models import (
     DEFAULT_OLLAMA_MODEL,
     GEMINI_REASONING_MODEL,
     GROQ_REASONING_MODEL,
+    MARTLLM_REASONING_MODEL,
+    MARTLLM_TOOLCALL_MODEL,
     MINIMAX_REASONING_MODEL,
     NVIDIA_REASONING_MODEL,
     OPENAI_REASONING_MODEL,
     OPENROUTER_REASONING_MODEL,
-    STRAITLY_REASONING_MODEL,
-    STRAITLY_TOOLCALL_MODEL,
     TRUSTEDROUTER_REASONING_MODEL,
     VERTEX_AI_REASONING_MODEL,
 )
@@ -239,18 +239,17 @@ TRUSTEDROUTER_MODELS = (
     ModelOption(value="z-ai/glm-4.7", label="GLM 4.7 (via TrustedRouter)"),
 )
 
-# Source: https://api.straitly.ai/v1/models
-# Straitly takes the model id exactly as listed there; the first two are the
+# Source: https://api.martllm.com/v1/models
+# MartLLM takes the model id exactly as listed there; the first two are the
 # reasoning and toolcall/classification defaults.
-STRAITLY_MODELS = (
-    ModelOption(value=STRAITLY_REASONING_MODEL, label="Claude Sonnet 5.5 (via Straitly)"),
-    ModelOption(value=STRAITLY_TOOLCALL_MODEL, label="DeepSeek V4.1 Flash 1017 (via Straitly)"),
-    ModelOption(value="claude-haiku-5-5", label="Claude Haiku 5.5 (via Straitly)"),
-    ModelOption(value="gpt-6.1-sol", label="GPT-6.1 Sol (via Straitly)"),
-    ModelOption(value="gemini-4-neon", label="Gemini 4 Neon (via Straitly)"),
-    ModelOption(value="grok-4.7", label="Grok 4.7 (via Straitly)"),
-    ModelOption(value="moonshotai/kimi-k3", label="Kimi K3 (via Straitly)"),
-    ModelOption(value="qwen/qwen3.8-max", label="Qwen3.8 Max (via Straitly)"),
+MARTLLM_MODELS = (
+    ModelOption(value=MARTLLM_REASONING_MODEL, label="GPT-6.1 Sol (via MartLLM)"),
+    ModelOption(value=MARTLLM_TOOLCALL_MODEL, label="DeepSeek V4.1 Flash 1214 (via MartLLM)"),
+    ModelOption(value="openai/gpt-6-luna", label="GPT-6 Luna (via MartLLM)"),
+    ModelOption(value="google/gemini-3.1-pro-preview", label="Gemini 3.1 Pro (via MartLLM)"),
+    ModelOption(value="x-ai/grok-4.3", label="Grok 4.3 (via MartLLM)"),
+    ModelOption(value="moonshotai/kimi-k3", label="Kimi K3 (via MartLLM)"),
+    ModelOption(value="z-ai/glm-5", label="GLM 5 (via MartLLM)"),
 )
 
 DEEPSEEK_MODELS = (
@@ -689,16 +688,16 @@ SUPPORTED_PROVIDERS = (
         allow_custom_models=True,
     ),
     ProviderOption(
-        value="straitly",
-        label="Straitly",
+        value="martllm",
+        label="MartLLM",
         group="Hosted providers",
-        api_key_env=STRAITLY_API_KEY_ENV,
-        model_env="STRAITLY_REASONING_MODEL",
-        default_model=STRAITLY_REASONING_MODEL,
-        models=STRAITLY_MODELS,
-        legacy_model_env="STRAITLY_MODEL",
-        toolcall_model_env="STRAITLY_TOOLCALL_MODEL",
-        classification_model_env="STRAITLY_CLASSIFICATION_MODEL",
+        api_key_env=MARTLLM_API_KEY_ENV,
+        model_env="MARTLLM_REASONING_MODEL",
+        default_model=MARTLLM_REASONING_MODEL,
+        models=MARTLLM_MODELS,
+        legacy_model_env="MARTLLM_MODEL",
+        toolcall_model_env="MARTLLM_TOOLCALL_MODEL",
+        classification_model_env="MARTLLM_CLASSIFICATION_MODEL",
         allow_custom_models=True,
     ),
     ProviderOption(
