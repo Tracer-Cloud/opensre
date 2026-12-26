@@ -92,7 +92,10 @@ def get_loop_messages(
         if not raw_line.strip():
             continue
         try:
-            entry: dict[str, Any] = json.loads(raw_line)
+            entry: Any = json.loads(raw_line)
+            if not isinstance(entry, dict):
+                logger.debug("Skipping non-object local loop message entry")
+                continue
             messages.append(
                 LocalLoopMessage(
                     message_id=str(entry.get("message_id") or ""),
