@@ -38,6 +38,7 @@ Each provider has two model roles:
 | OpenRouter | `LLM_PROVIDER=openrouter`<br />`OPENROUTER_API_KEY` | Reasoning: `openrouter/auto`<br />Toolcall: `openrouter/auto` |
 | TrustedRouter | `LLM_PROVIDER=trustedrouter`<br />`TRUSTEDROUTER_API_KEY` | Reasoning: `trustedrouter/auto`<br />Toolcall: `trustedrouter/auto` |
 | Straitly | `LLM_PROVIDER=straitly`<br />`STRAITLY_API_KEY` | Reasoning: `claude-sonnet-5-5`<br />Toolcall: `deepseek/deepseek-v4-1-flash-1017` |
+| MartLLM | `LLM_PROVIDER=martllm`<br />`MARTLLM_API_KEY` | Reasoning: `openai/gpt-6.1-sol`<br />Toolcall: `deepseek/deepseek-v4.1-flash-1214` |
 | DeepSeek | `LLM_PROVIDER=deepseek`<br />`DEEPSEEK_API_KEY` | Reasoning: `deepseek-v4-pro`<br />Toolcall: `deepseek-v4-flash` |
 | Google Gemini API key | `LLM_PROVIDER=gemini`<br />`GEMINI_API_KEY` | Reasoning: `gemini-3.1-pro-preview`<br />Toolcall: `gemini-3.1-flash-lite` |
 | NVIDIA NIM | `LLM_PROVIDER=nvidia`<br />`NVIDIA_API_KEY` | Reasoning: `meta/llama-3.1-405b-instruct`<br />Toolcall: `meta/llama-3.1-8b-instruct` |
@@ -159,6 +160,7 @@ request; OpenSRE still handles schema cleanup, retries, and message replay.
 | `openrouter` | OpenAI-compatible SDK | `openai/<model>` + OpenRouter base URL | Opt-in |
 | `trustedrouter` | OpenAI-compatible SDK | `openai/<model>` + TrustedRouter base URL | Opt-in |
 | `straitly` | OpenAI-compatible SDK | `openai/<model>` + Straitly base URL | Opt-in |
+| `martllm` | OpenAI-compatible SDK | `openai/<model>` + MartLLM base URL | Opt-in |
 | `deepseek` | OpenAI-compatible SDK | `openai/<model>` + DeepSeek base URL | Opt-in |
 | `gemini` | OpenAI-compatible SDK | `openai/<model>` + Gemini base URL | Opt-in |
 | `nvidia` | OpenAI-compatible SDK | `openai/<model>` + NVIDIA NIM base URL | Opt-in |
@@ -565,6 +567,25 @@ OpenAI-compatible gateway. Base URL: `https://api.straitly.ai/v1`; keys at
 [straitly.ai/app/keys](https://straitly.ai/app/keys). Use model ids exactly as
 listed by `GET /v1/models`. Defaults are `claude-sonnet-5-5` for reasoning and
 `deepseek/deepseek-v4-1-flash-1017` for toolcall and classification.
+
+</Accordion>
+
+<Accordion title="MartLLM">
+
+```bash
+export LLM_PROVIDER=martllm
+export MARTLLM_API_KEY=sk-...
+# Optional override (single value applies to all roles if set):
+export MARTLLM_MODEL=openai/gpt-6.1-sol
+# Or per role:
+export MARTLLM_REASONING_MODEL=openai/gpt-6.1-sol
+export MARTLLM_TOOLCALL_MODEL=deepseek/deepseek-v4.1-flash-1214
+```
+
+OpenAI-compatible gateway. Base URL: `https://api.martllm.com/v1`; keys at
+[martllm.com/dashboard/keys](https://martllm.com/signup?ref=agent:opensre&next=/dashboard/keys). Use model ids exactly as
+listed by `GET /v1/models`. Defaults are `openai/gpt-6.1-sol` for reasoning and
+`deepseek/deepseek-v4.1-flash-1214` for toolcall and classification.
 
 </Accordion>
 

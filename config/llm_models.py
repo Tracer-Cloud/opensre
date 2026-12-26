@@ -48,6 +48,7 @@ DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1"
 STRAITLY_BASE_URL = "https://api.straitly.ai/v1"
+MARTLLM_BASE_URL = "https://api.martllm.com/v1"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -92,6 +93,14 @@ PROVIDER_MODEL_DEFAULTS: dict[str, ProviderModelDefaults] = {
         classification="deepseek/deepseek-v4-1-flash-1017",
         toolcall="deepseek/deepseek-v4-1-flash-1017",
         base_url=STRAITLY_BASE_URL,
+    ),
+    "martllm": ProviderModelDefaults(
+        provider="martllm",
+        settings_key="martllm",
+        reasoning="openai/gpt-6.1-sol",
+        classification="deepseek/deepseek-v4.1-flash-1214",
+        toolcall="deepseek/deepseek-v4.1-flash-1214",
+        base_url=MARTLLM_BASE_URL,
     ),
     "deepseek": ProviderModelDefaults(
         provider="deepseek",
@@ -215,6 +224,9 @@ TRUSTEDROUTER_TOOLCALL_MODEL = _defaults("trustedrouter").toolcall
 STRAITLY_REASONING_MODEL = _defaults("straitly").reasoning
 STRAITLY_CLASSIFICATION_MODEL = _defaults("straitly").classification
 STRAITLY_TOOLCALL_MODEL = _defaults("straitly").toolcall
+MARTLLM_REASONING_MODEL = _defaults("martllm").reasoning
+MARTLLM_CLASSIFICATION_MODEL = _defaults("martllm").classification
+MARTLLM_TOOLCALL_MODEL = _defaults("martllm").toolcall
 
 DEEPSEEK_REASONING_MODEL = _defaults("deepseek").reasoning
 DEEPSEEK_CLASSIFICATION_MODEL = _defaults("deepseek").classification
@@ -263,6 +275,7 @@ OPENAI_LLM_CONFIG = model_config_for("openai")
 OPENROUTER_LLM_CONFIG = model_config_for("openrouter")
 TRUSTEDROUTER_LLM_CONFIG = model_config_for("trustedrouter")
 STRAITLY_LLM_CONFIG = model_config_for("straitly")
+MARTLLM_LLM_CONFIG = model_config_for("martllm")
 DEEPSEEK_LLM_CONFIG = model_config_for("deepseek")
 GROQ_LLM_CONFIG = model_config_for("groq")
 AZURE_OPENAI_LLM_CONFIG = model_config_for("azure-openai")
@@ -317,6 +330,11 @@ __all__ = [
     "GROQ_REASONING_MODEL",
     "GROQ_TOOLCALL_MODEL",
     "LLMModelConfig",
+    "MARTLLM_BASE_URL",
+    "MARTLLM_CLASSIFICATION_MODEL",
+    "MARTLLM_LLM_CONFIG",
+    "MARTLLM_REASONING_MODEL",
+    "MARTLLM_TOOLCALL_MODEL",
     "MINIMAX_BASE_URL",
     "MINIMAX_CLASSIFICATION_MODEL",
     "MINIMAX_LLM_CONFIG",

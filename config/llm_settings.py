@@ -62,6 +62,9 @@ from config.llm_models import (
     GROQ_CLASSIFICATION_MODEL,
     GROQ_REASONING_MODEL,
     GROQ_TOOLCALL_MODEL,
+    MARTLLM_CLASSIFICATION_MODEL,
+    MARTLLM_REASONING_MODEL,
+    MARTLLM_TOOLCALL_MODEL,
     MINIMAX_CLASSIFICATION_MODEL,
     MINIMAX_REASONING_MODEL,
     MINIMAX_TOOLCALL_MODEL,
@@ -117,6 +120,7 @@ LLMProvider = Literal[
     "openrouter",
     "trustedrouter",
     "straitly",
+    "deepseek",    "martllm",
     "deepseek",
     "gemini",
     "nvidia",
@@ -241,6 +245,7 @@ class LLMSettings(StrictConfigModel):
     openrouter_api_key: str = ""
     trustedrouter_api_key: str = ""
     straitly_api_key: str = ""
+    martllm_api_key: str = ""
     deepseek_api_key: str = ""
     gemini_api_key: str = ""
     nvidia_api_key: str = ""
@@ -266,6 +271,9 @@ class LLMSettings(StrictConfigModel):
     straitly_reasoning_model: str = STRAITLY_REASONING_MODEL
     straitly_classification_model: str = STRAITLY_CLASSIFICATION_MODEL
     straitly_toolcall_model: str = STRAITLY_TOOLCALL_MODEL
+    martllm_reasoning_model: str = MARTLLM_REASONING_MODEL
+    martllm_classification_model: str = MARTLLM_CLASSIFICATION_MODEL
+    martllm_toolcall_model: str = MARTLLM_TOOLCALL_MODEL
     deepseek_reasoning_model: str = DEEPSEEK_REASONING_MODEL
     deepseek_classification_model: str = DEEPSEEK_CLASSIFICATION_MODEL
     deepseek_toolcall_model: str = DEEPSEEK_TOOLCALL_MODEL
