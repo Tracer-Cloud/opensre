@@ -613,7 +613,14 @@ class JsonlSessionStore:
                 )
         if trailing_leaf:
             return
-        if session.agent.messages and not any(rec.get("type") == "message" for rec in records):
+        if session.agent.messages and not any(
+            rec.get("type") == "message"
+            and (
+                not isinstance(rec.get("metadata"), dict)
+                or rec["metadata"].get("debug") != "system_prompt"
+            )
+            for rec in records
+        ):
             for role, content in session.agent.messages:
                 self.append_message(
                     session.session_id,
