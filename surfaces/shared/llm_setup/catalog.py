@@ -529,6 +529,12 @@ def _kimi_adapter_factory() -> LLMCLIAdapter:
     return KimiAdapter()
 
 
+def _mcode_adapter_factory() -> LLMCLIAdapter:
+    from integrations.llm_cli import MiniMaxCodeAdapter
+
+    return MiniMaxCodeAdapter()
+
+
 def _copilot_adapter_factory() -> LLMCLIAdapter:
     from integrations.llm_cli import CopilotAdapter
 
@@ -559,6 +565,13 @@ def _pi_adapter_factory() -> LLMCLIAdapter:
 
     return PiAdapter()
 
+
+MCODE_MODELS = (
+    ModelOption(
+        value="",
+        label="CLI default (no --model; use MiniMax Code configured model)",
+    ),
+)
 
 # Pi is BYOK/multi-provider; models use the ``provider/model`` form. These are a
 # convenience shortlist — ``allow_custom_models=True`` lets users type any model
@@ -917,6 +930,19 @@ SUPPORTED_PROVIDERS = (
         credential_kind=WizardCredentialKind.CLI,
         credential_secret=False,
         adapter_factory=_kimi_adapter_factory,
+        allow_custom_models=True,
+    ),
+    ProviderOption(
+        value="mcode",
+        label="MiniMax Code CLI",
+        group="Local CLI providers",
+        api_key_env="",
+        model_env="MCODE_MODEL",
+        default_model="",
+        models=MCODE_MODELS,
+        credential_kind=WizardCredentialKind.CLI,
+        credential_secret=False,
+        adapter_factory=_mcode_adapter_factory,
         allow_custom_models=True,
     ),
     ProviderOption(

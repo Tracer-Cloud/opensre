@@ -60,6 +60,12 @@ def _kimi_factory() -> LLMCLIAdapter:
     return KimiAdapter()
 
 
+def _mcode_factory() -> LLMCLIAdapter:
+    from integrations.llm_cli.mcode import MiniMaxCodeAdapter
+
+    return MiniMaxCodeAdapter()
+
+
 def _copilot_factory() -> LLMCLIAdapter:
     from integrations.llm_cli.copilot import CopilotAdapter
 
@@ -107,6 +113,10 @@ CLI_PROVIDER_REGISTRY: dict[str, CLIProviderRegistration] = {
     "kimi": CLIProviderRegistration(
         adapter_factory=_kimi_factory,
         model_env_key=require_provider_spec("kimi").cli_model_env or "KIMI_MODEL",
+    ),
+    "mcode": CLIProviderRegistration(
+        adapter_factory=_mcode_factory,
+        model_env_key=require_provider_spec("mcode").cli_model_env or "MCODE_MODEL",
     ),
     "copilot": CLIProviderRegistration(
         adapter_factory=_copilot_factory,

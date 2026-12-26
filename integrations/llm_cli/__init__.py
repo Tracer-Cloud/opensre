@@ -32,6 +32,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "GeminiCLIAdapter": "integrations.llm_cli.gemini_cli",
     "GrokCLIAdapter": "integrations.llm_cli.grok_cli",
     "KimiAdapter": "integrations.llm_cli.kimi",
+    "MiniMaxCodeAdapter": "integrations.llm_cli.mcode",
     "OpenCodeAdapter": "integrations.llm_cli.opencode",
     "PiAdapter": "integrations.llm_cli.pi_cli",
     "check_cli_auth": "integrations.llm_cli.auth_check",
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
     from integrations.llm_cli.gemini_cli import GeminiCLIAdapter
     from integrations.llm_cli.grok_cli import GrokCLIAdapter
     from integrations.llm_cli.kimi import KimiAdapter
+    from integrations.llm_cli.mcode import MiniMaxCodeAdapter
     from integrations.llm_cli.opencode import OpenCodeAdapter
     from integrations.llm_cli.pi_cli import PiAdapter
     from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
@@ -85,6 +87,7 @@ __all__ = [
     "GrokCLIAdapter",
     "KimiAdapter",
     "LLMCLIAdapter",
+    "MiniMaxCodeAdapter",
     "OpenCodeAdapter",
     "PiAdapter",
     "build_cli_subprocess_env",

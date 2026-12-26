@@ -76,6 +76,7 @@ Each provider has two model roles:
 | Cursor Agent CLI | `LLM_PROVIDER=cursor`<br />`agent login` or `CURSOR_API_KEY` | Cursor CLI default (`CURSOR_MODEL` to override) |
 | OpenCode CLI | `LLM_PROVIDER=opencode`<br />`opencode auth login` or provider API keys | OpenCode configured model (`OPENCODE_MODEL` to override) |
 | Kimi Code CLI | `LLM_PROVIDER=kimi`<br />`opensre login kimi` (OAuth subscription), or `KIMI_MODEL_NAME` with `KIMI_MODEL_API_KEY` | Kimi CLI default (`KIMI_MODEL` to override) |
+| MiniMax Code CLI | `LLM_PROVIDER=mcode`<br />`mcode login` or `mcode provider set-minimax-key` | MiniMax Code configured model (`MCODE_MODEL` as `provider/model` to override) |
 | Pi CLI (BYOK) | `LLM_PROVIDER=pi`<br />Provider API key env or `pi` → `/login` | Pi configured model (`PI_MODEL` to override; both roles) |
 
   </Tab>
