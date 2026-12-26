@@ -60,7 +60,7 @@ from integrations.llm_cli.env_overrides import (
 )
 from integrations.llm_cli.output import require_nonempty_output
 from integrations.llm_cli.probe_utils import run_version_probe
-from integrations.llm_cli.semver_utils import parse_semver_three_part
+from integrations.llm_cli.semver_utils import parse_semver_three_part, semver_to_tuple
 from integrations.llm_cli.subprocess_env import build_cli_subprocess_env
 from integrations.llm_cli.timeout_utils import resolve_timeout_from_env
 
@@ -237,6 +237,34 @@ def _fallback_claude_code_paths() -> list[str]:
 
 
 _CLAUDE_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
+_CLAUDE_CODE_INSTALL_HINT = "npm i -g @anthropic-ai/claude-code"
+# Verified in @anthropic-ai/claude-code tarballs: 2.0.63 added --no-session-persistence,
+# 2.1.38 added --effort, and 2.1.111 added the xhigh effort level OpenSRE can emit.
+_CLAUDE_CODE_MIN_VERSION = "2.1.111"
+
+
+def _upgrade_instruction(
+    min_version: str | None = _CLAUDE_CODE_MIN_VERSION,
+    install_hint: str = _CLAUDE_CODE_INSTALL_HINT,
+) -> str:
+    target = f" >= {min_version}" if min_version else ""
+    return f"upgrade Claude Code to{target} ({install_hint}@latest)"
+
+
+def unsupported_flag_upgrade_hint(
+    text: str,
+    *,
+    min_version: str | None = _CLAUDE_CODE_MIN_VERSION,
+    install_hint: str = _CLAUDE_CODE_INSTALL_HINT,
+) -> str | None:
+    """Return an upgrade hint when CLI output rejects flags added in newer Claude Code releases."""
+    lowered = (text or "").lower()
+    if (
+        "unknown option" in lowered
+        and ("--no-session-persistence" in lowered or "--effort" in lowered)
+    ) or ("--effort" in lowered and ("is invalid" in lowered or "must be one of" in lowered)):
+        return f"Installed Claude Code may be outdated; {_upgrade_instruction(min_version, install_hint)}"
+    return None
 
 
 def _resolve_claude_effort(reasoning_effort: str | None) -> str | None:
@@ -253,9 +281,9 @@ class ClaudeCodeAdapter:
     name = "claude-code"
     streams_plain_stdout = True
     binary_env_key = "CLAUDE_CODE_BIN"
-    install_hint = "npm i -g @anthropic-ai/claude-code"
+    install_hint = _CLAUDE_CODE_INSTALL_HINT
     auth_hint = _AUTH_HINT.removesuffix(".")
-    min_version: str | None = None
+    min_version: str | None = _CLAUDE_CODE_MIN_VERSION
     default_exec_timeout_sec = _DEFAULT_EXEC_TIMEOUT_SEC
 
     def _resolve_binary(self) -> str | None:
@@ -280,6 +308,17 @@ class ClaudeCodeAdapter:
             )
 
         version = parse_semver_three_part(version_output or "")
+        upgrade_note = ""
+        if (
+            self.min_version
+            and version
+            and semver_to_tuple(version) < semver_to_tuple(self.min_version)
+        ):
+            upgrade_note = (
+                f" Claude Code {version} is below tested minimum {self.min_version}; "
+                f"{_upgrade_instruction(self.min_version, self.install_hint)}"
+            )
+
         logged_in, auth_detail = _classify_claude_code_auth(binary_path=binary_path)
         auth_env_source = _anthropic_auth_env_source()
         if logged_in is not True and auth_env_source:
@@ -290,7 +329,7 @@ class ClaudeCodeAdapter:
             version=version,
             logged_in=logged_in,
             bin_path=binary_path,
-            detail=auth_detail,
+            detail=(auth_detail + upgrade_note).strip(),
         )
 
     def detect(self) -> CLIProbe:
@@ -360,9 +399,17 @@ class ClaudeCodeAdapter:
     def explain_failure(self, *, stdout: str, stderr: str, returncode: int) -> str:
         from integrations.llm_cli.failure_explain import explain_cli_failure
 
+        hint = unsupported_flag_upgrade_hint(
+            f"{stderr}\n{stdout}",
+            min_version=self.min_version,
+            install_hint=self.install_hint,
+        )
+        extra = (hint,) if hint else ()
         return explain_cli_failure(
             exit_label="claude -p",
             stdout=stdout,
             stderr=stderr,
             returncode=returncode,
+            extra_messages=extra,
+            always_include_output_snippet=bool(extra),
         )

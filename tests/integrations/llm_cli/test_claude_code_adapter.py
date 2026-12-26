@@ -418,10 +418,10 @@ def test_detect_api_key_authenticated(mock_which: MagicMock, mock_run: MagicMock
 # ---------------------------------------------------------------------------
 
 
-def _version_proc() -> MagicMock:
+def _version_proc(version: str = "2.1.111") -> MagicMock:
     m = MagicMock()
     m.returncode = 0
-    m.stdout = "1.2.3\n"
+    m.stdout = f"{version}\n"
     m.stderr = ""
     return m
 
@@ -454,7 +454,44 @@ def test_detect_logged_in_via_api_key(mock_which: MagicMock, mock_run: MagicMock
     assert probe.installed is True
     assert probe.logged_in is True
     assert probe.bin_path == "/usr/bin/claude"
-    assert probe.version == "1.2.3"
+    assert probe.version == "2.1.111"
+    assert "below tested minimum" not in probe.detail
+
+
+@patch("integrations.llm_cli.claude_code.subprocess.run")
+@patch("integrations.llm_cli.binary_resolver.shutil.which")
+def test_detect_flags_outdated_version(mock_which: MagicMock, mock_run: MagicMock) -> None:
+    mock_which.return_value = "/usr/bin/claude"
+    mock_run.side_effect = [
+        _version_proc("2.1.110"),
+        _auth_status_proc(True, email="u@example.com"),
+    ]
+
+    with patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}, clear=False):
+        probe = ClaudeCodeAdapter().detect()
+
+    assert probe.installed is True
+    assert probe.version == "2.1.110"
+    assert "below tested minimum 2.1.111" in probe.detail
+    assert "upgrade Claude Code to >= 2.1.111" in probe.detail
+
+
+@patch("integrations.llm_cli.claude_code.subprocess.run")
+@patch("integrations.llm_cli.binary_resolver.shutil.which")
+def test_detect_upgrade_note_survives_auth_env_fallback(
+    mock_which: MagicMock, mock_run: MagicMock
+) -> None:
+    mock_which.return_value = "/usr/bin/claude"
+    mock_run.side_effect = [_version_proc("2.0.50"), _auth_status_proc(False)]
+
+    with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-fallback"}, clear=False):
+        probe = ClaudeCodeAdapter().detect()
+
+    assert probe.installed is True
+    assert probe.logged_in is True
+    assert "ANTHROPIC_API_KEY fallback" in probe.detail
+    assert "below tested minimum 2.1.111" in probe.detail
+    assert "upgrade Claude Code to >= 2.1.111" in probe.detail
 
 
 @patch("integrations.llm_cli.claude_code.subprocess.run")
@@ -696,6 +733,21 @@ def test_explain_failure_falls_back_to_stdout() -> None:
     adapter = ClaudeCodeAdapter()
     msg = adapter.explain_failure(stdout="some output", stderr="", returncode=2)
     assert "some output" in msg
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "error: unknown option '--no-session-persistence'",
+        "error: unknown option '--effort'",
+        "error: option '--effort <level>' argument 'xhigh' is invalid. It must be one of: low, medium, high, max",
+    ],
+)
+def test_explain_failure_suggests_upgrade_on_unsupported_flag(stderr: str) -> None:
+    adapter = ClaudeCodeAdapter()
+    msg = adapter.explain_failure(stdout="", stderr=stderr, returncode=1)
+    assert "upgrade Claude Code to >= 2.1.111" in msg
+    assert stderr in msg
 
 
 def test_auth_hint_uses_claude_auth_login() -> None:
