@@ -27,6 +27,15 @@ def test_cli_registry_matches_catalog_cli_providers() -> None:
     assert set(CLI_PROVIDER_REGISTRY) == cli_values
 
 
+def test_straitly_api_key_env_is_a_public_constant() -> None:
+    from config.constants import STRAITLY_API_KEY_ENV
+    from config.constants.llm import STRAITLY_API_KEY_ENV as leaf_name
+
+    assert STRAITLY_API_KEY_ENV == "STRAITLY_API_KEY"
+    assert leaf_name == STRAITLY_API_KEY_ENV
+    assert PROVIDER_BY_VALUE["straitly"].api_key_env == STRAITLY_API_KEY_ENV
+
+
 def test_martllm_api_key_env_is_a_public_constant() -> None:
     from config.constants import MARTLLM_API_KEY_ENV
     from config.constants.llm import MARTLLM_API_KEY_ENV as leaf_name
