@@ -6,7 +6,12 @@ import pytest
 
 from infrastructure.scheduling.scheduler.delivery_plan import DeliveryPlan, DeliveryTarget
 from infrastructure.scheduling.scheduler.fanout import deliver_plan
-from infrastructure.scheduling.scheduler.types import DeliveryStatus, Provider, ScheduledTask, TaskKind
+from infrastructure.scheduling.scheduler.types import (
+    DeliveryStatus,
+    Provider,
+    ScheduledTask,
+    TaskKind,
+)
 
 
 def _target(provider: Provider, chat_id: str) -> DeliveryTarget:
