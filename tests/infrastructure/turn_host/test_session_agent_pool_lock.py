@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 from rich.console import Console
 
@@ -40,10 +41,16 @@ def test_drop_session_preserves_lock_while_turn_is_in_flight() -> None:
 
     t2 = threading.Thread(target=turn_2)
     t2.start()
-    assert started_2.wait(timeout=2.0)
-    t2.join(timeout=0.2)
     try:
+        assert started_2.wait(timeout=2.0)
+        deadline = time.monotonic() + 2.0
+        while pool._session_claims.get(session_id, 0) < 2 and time.monotonic() < deadline:
+            if not t2.is_alive():
+                break
+            time.sleep(0.005)
+        t2.join(timeout=0.05)
         assert not concurrent, "Turn 2 entered concurrently with Turn 1!"
+        assert pool._session_claims.get(session_id) == 2
         assert pool._session_locks.get(session_id) is lock_1
     finally:
         release_1.set()
