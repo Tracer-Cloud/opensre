@@ -13,11 +13,15 @@ def test_drop_session_preserves_lock_while_turn_is_in_flight() -> None:
     pool = SessionAgentPool(console=Console())
     session_id = "test_session_1"
     entered_1 = threading.Event()
+    started_2 = threading.Event()
     release_1 = threading.Event()
+    lock_1: threading.Lock | None = None
     concurrent = False
 
     def turn_1() -> None:
+        nonlocal lock_1
         with pool._lock_for(session_id):
+            lock_1 = pool._session_locks[session_id]
             entered_1.set()
             release_1.wait(timeout=2.0)
 
@@ -26,17 +30,21 @@ def test_drop_session_preserves_lock_while_turn_is_in_flight() -> None:
     assert entered_1.wait(timeout=2.0)
 
     pool.drop_session(session_id)
+    assert pool._session_locks.get(session_id) is lock_1
 
     def turn_2() -> None:
         nonlocal concurrent
+        started_2.set()
         with pool._lock_for(session_id):
             concurrent = True
 
     t2 = threading.Thread(target=turn_2)
     t2.start()
+    assert started_2.wait(timeout=2.0)
     t2.join(timeout=0.2)
     try:
         assert not concurrent, "Turn 2 entered concurrently with Turn 1!"
+        assert pool._session_locks.get(session_id) is lock_1
     finally:
         release_1.set()
         t1.join(timeout=2.0)
