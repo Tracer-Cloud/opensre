@@ -25,9 +25,7 @@ def _record(message_id: str, message: str) -> str:
 
 
 @pytest.mark.parametrize("non_object", ["null", "[]", "42", '"hello"', "true"])
-def test_get_loop_messages_skips_non_object_jsonl_entries(
-    tmp_path: Path, non_object: str
-) -> None:
+def test_get_loop_messages_skips_non_object_jsonl_entries(tmp_path: Path, non_object: str) -> None:
     inbox = tmp_path / "scheduler_loop_messages.jsonl"
     inbox.write_text(
         "\n".join(
