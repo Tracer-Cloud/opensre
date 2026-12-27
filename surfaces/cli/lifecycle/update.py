@@ -36,6 +36,11 @@ def _is_windows() -> bool:
 def _upgrade_via_install_script() -> int:
     """Download and run the official install script on the rolling main channel."""
     if _is_windows():
+        wait_pid_stmt = (
+            f"$env:OPENSRE_WAIT_PID='{os.getpid()}'; "
+            if _is_binary_install()
+            else "Remove-Item Env:OPENSRE_WAIT_PID -ErrorAction SilentlyContinue; "
+        )
         result = subprocess.run(
             [
                 "powershell",
@@ -43,6 +48,7 @@ def _upgrade_via_install_script() -> int:
                 "-Command",
                 (
                     f"$env:OPENSRE_INSTALL_CHANNEL='main'; "
+                    f"{wait_pid_stmt}"
                     f"Remove-Item Env:OPENSRE_VERSION -ErrorAction SilentlyContinue; "
                     f"irm {_INSTALL_SCRIPT_PS1} | iex"
                 ),
@@ -177,6 +183,8 @@ def run_update(*, check_only: bool = False, yes: bool = False, as_json: bool = F
     rc = _upgrade_via_install_script()
     if rc == 0:
         print(f"  updated: {current} -> {latest}")
+        if _is_windows() and _is_binary_install():
+            print("  staged: binary replacement will complete once opensre exits.")
         print("  main build release: " + MAIN_BUILD_RELEASE_URL)
         if supervisor is not None:
             _restart_container_supervisor(supervisor)

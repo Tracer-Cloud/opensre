@@ -1286,9 +1286,51 @@ function Install-OpenSre {
 
         Invoke-OpenSreFirstLaunchWarmup -BinaryPath $binaryPath
 
-        Invoke-OpenSreStep -Name "[6/6] Installing binary" -Detail (Join-Path $installDir $binaryName) -Operation {
-            New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-            Copy-Item -LiteralPath $binaryPath -Destination (Join-Path $installDir $binaryName) -Force
+        $installedBinaryPath = Join-Path $installDir $binaryName
+        $waitPidRaw = $env:OPENSRE_WAIT_PID
+        $waitPid = 0
+        $deferReplace = $false
+        if ($waitPidRaw -and [int]::TryParse($waitPidRaw, [ref]$waitPid) -and $waitPid -gt 0 -and (Test-Path -LiteralPath $installedBinaryPath)) {
+            $deferReplace = $true
+        }
+
+        if ($deferReplace) {
+            $stagedPath = "$installedBinaryPath.staged"
+            $backupPath = "$installedBinaryPath.bak"
+            Invoke-OpenSreStep -Name "[6/6] Staging binary" -Detail $stagedPath -Operation {
+                New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+                Copy-Item -LiteralPath $binaryPath -Destination $stagedPath -Force
+            }
+            $helperScript = @"
+`$deadline = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt `$deadline) {
+    if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 150
+}
+try {
+    if (Test-Path -LiteralPath '$backupPath') { Remove-Item -LiteralPath '$backupPath' -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath '$installedBinaryPath') {
+        Move-Item -LiteralPath '$installedBinaryPath' -Destination '$backupPath' -Force -ErrorAction Stop
+    }
+    Move-Item -LiteralPath '$stagedPath' -Destination '$installedBinaryPath' -Force -ErrorAction Stop
+    if (Test-Path -LiteralPath '$backupPath') { Remove-Item -LiteralPath '$backupPath' -Force -ErrorAction SilentlyContinue }
+}
+catch {
+    if ((-not (Test-Path -LiteralPath '$installedBinaryPath')) -and (Test-Path -LiteralPath '$backupPath')) {
+        Move-Item -LiteralPath '$backupPath' -Destination '$installedBinaryPath' -Force -ErrorAction SilentlyContinue
+    }
+    Write-Error "Failed to replace '$installedBinaryPath' (another opensre.exe session may still be running): `$_"
+    exit 1
+}
+"@
+            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($helperScript))
+            Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", $encoded) | Out-Null
+        }
+        else {
+            Invoke-OpenSreStep -Name "[6/6] Installing binary" -Detail $installedBinaryPath -Operation {
+                New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+                Copy-Item -LiteralPath $binaryPath -Destination $installedBinaryPath -Force
+            }
         }
     }
     finally {

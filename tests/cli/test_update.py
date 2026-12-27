@@ -425,3 +425,58 @@ def test_text_update_check_exits_differently_when_the_lookup_fails(
 
     assert rc == UPDATE_CHECK_FAILED != UPDATE_AVAILABLE
     assert "could not fetch" in capsys.readouterr().err
+
+
+def test_upgrade_via_install_script_windows_binary_sets_wait_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> object:
+        captured.append(cmd)
+        return type("Result", (), {"returncode": 0})()
+
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.subprocess.run", fake_run)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update._is_windows", lambda: True)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update._is_binary_install", lambda: True)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.os.getpid", lambda: 9876)
+
+    rc = _upgrade_via_install_script()
+
+    assert rc == 0
+    assert "$env:OPENSRE_WAIT_PID='9876'" in captured[0][3]
+
+
+def test_upgrade_via_install_script_windows_non_binary_clears_wait_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> object:
+        captured.append(cmd)
+        return type("Result", (), {"returncode": 0})()
+
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.subprocess.run", fake_run)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update._is_windows", lambda: True)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update._is_binary_install", lambda: False)
+
+    rc = _upgrade_via_install_script()
+
+    assert rc == 0
+    assert "Remove-Item Env:OPENSRE_WAIT_PID" in captured[0][3]
+
+
+def test_run_update_windows_binary_prints_staged_notice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.get_opensre_version", lambda: "1.0.0")
+    monkeypatch.setattr("surfaces.cli.lifecycle.update.fetch_latest_version", lambda: "1.2.3")
+    monkeypatch.setattr("surfaces.cli.lifecycle.update._is_windows", lambda: True)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update._is_binary_install", lambda: True)
+    monkeypatch.setattr("surfaces.cli.lifecycle.update._upgrade_via_install_script", lambda: 0)
+
+    rc = run_update(yes=True)
+
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "staged: binary replacement will complete once opensre exits." in out
