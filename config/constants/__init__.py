@@ -438,6 +438,9 @@ if TYPE_CHECKING:
     from config.constants.environment import (
         DEPLOYMENT_ENV_ENV as DEPLOYMENT_ENV_ENV,
     )
+    from config.constants.environment import (
+        WINDOWS_UPDATE_WAIT_PID_ENV as WINDOWS_UPDATE_WAIT_PID_ENV,
+    )
     from config.constants.feishu import (
         ALLOWED_FEISHU_DOMAINS as ALLOWED_FEISHU_DOMAINS,
     )

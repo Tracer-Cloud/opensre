@@ -6,7 +6,10 @@ import signal
 import subprocess
 import sys
 
-from config.constants.environment import CONTAINER_SUPERVISOR_PID_ENV
+from config.constants.environment import (
+    CONTAINER_SUPERVISOR_PID_ENV,
+    WINDOWS_UPDATE_WAIT_PID_ENV,
+)
 from config.version import get_opensre_version
 from infrastructure.process.exit_codes import (
     ERROR,
@@ -37,9 +40,9 @@ def _upgrade_via_install_script() -> int:
     """Download and run the official install script on the rolling main channel."""
     if _is_windows():
         wait_pid_stmt = (
-            f"$env:OPENSRE_WAIT_PID='{os.getpid()}'; "
+            f"$env:{WINDOWS_UPDATE_WAIT_PID_ENV}='{os.getpid()}'; "
             if _is_binary_install()
-            else "Remove-Item Env:OPENSRE_WAIT_PID -ErrorAction SilentlyContinue; "
+            else f"Remove-Item Env:{WINDOWS_UPDATE_WAIT_PID_ENV} -ErrorAction SilentlyContinue; "
         )
         result = subprocess.run(
             [

@@ -398,3 +398,101 @@ def test_powershell_rejects_conflicting_origins() -> None:
     )
     assert result.returncode != 0
     assert "parameter set" in (result.stdout + result.stderr).lower()
+
+
+def test_powershell_deferred_swap_handles_apostrophe_paths_and_timeouts(tmp_path: Path) -> None:
+    shell = _powershell()
+    if shell is None or os.name != "nt":
+        pytest.skip("Windows PowerShell is required for deferred binary swap tests.")
+
+    target_dir = tmp_path / "O'Brien's Dir"
+    target_dir.mkdir(parents=True)
+    target = target_dir / "opensre.exe"
+    target.write_bytes(b"v1-old")
+    staged_ok = target_dir / "opensre.exe.staged.1"
+    staged_ok.write_bytes(b"v2-new")
+    staged_timeout = target_dir / "opensre.exe.staged.timeout"
+    staged_timeout.write_bytes(b"v3-should-not-apply")
+    marker = target_dir / "opensre.exe.staged.latest"
+    backup = target_dir / "opensre.exe.bak.1"
+
+    script = f"""
+        . '{INSTALL_PS1}' -SkipMain
+        $target = $env:TEST_TARGET
+        $mutex = Get-OpenSreDeferredSwapMutexName -TargetPath $target
+
+        # 1) Still-running wait PID times out cleanly without touching TargetPath.
+        Set-Content -LiteralPath $env:TEST_MARKER -Value 'attempt-timeout' -Encoding Ascii -NoNewline
+        $rcTimeout = Invoke-OpenSreDeferredBinarySwap `
+            -TargetPath $target `
+            -StagedPath $env:TEST_STAGED_TIMEOUT `
+            -BackupPath $env:TEST_BACKUP `
+            -MarkerPath $env:TEST_MARKER `
+            -AttemptId 'attempt-timeout' `
+            -MutexName $mutex `
+            -WaitPid $PID `
+            -TimeoutSeconds 1 `
+            -SkipProcessPathCheck
+
+        # 2) Superseded older attempt discards only its own staged file.
+        Set-Content -LiteralPath $env:TEST_MARKER -Value 'attempt-new' -Encoding Ascii -NoNewline
+        $stagedOld = "$target.staged.old"
+        Copy-Item -LiteralPath $env:TEST_STAGED_OK -Destination $stagedOld -Force
+        Set-Content -LiteralPath $stagedOld -Value 'v1.5-stale' -Encoding Ascii -NoNewline
+        $rcStale = Invoke-OpenSreDeferredBinarySwap `
+            -TargetPath $target `
+            -StagedPath $stagedOld `
+            -BackupPath "$target.bak.old" `
+            -MarkerPath $env:TEST_MARKER `
+            -AttemptId 'attempt-old' `
+            -MutexName $mutex `
+            -WaitPid 0 `
+            -SkipProcessPathCheck
+
+        # 3) Winning attempt swaps cleanly even with apostrophes and spaces in path.
+        $rcOk = Invoke-OpenSreDeferredBinarySwap `
+            -TargetPath $target `
+            -StagedPath $env:TEST_STAGED_OK `
+            -BackupPath $env:TEST_BACKUP `
+            -MarkerPath $env:TEST_MARKER `
+            -AttemptId 'attempt-new' `
+            -MutexName $mutex `
+            -WaitPid 0 `
+            -SkipProcessPathCheck
+
+        @{{
+            rc_timeout = [int]$rcTimeout
+            rc_stale = [int]$rcStale
+            rc_ok = [int]$rcOk
+            stale_exists = (Test-Path -LiteralPath $stagedOld)
+        }} | ConvertTo-Json
+    """
+    result = subprocess.run(
+        [shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        env=os.environ
+        | {
+            "TEST_TARGET": str(target),
+            "TEST_STAGED_OK": str(staged_ok),
+            "TEST_STAGED_TIMEOUT": str(staged_timeout),
+            "TEST_BACKUP": str(backup),
+            "TEST_MARKER": str(marker),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    recorded = json.loads(result.stdout)
+    assert recorded == {
+        "rc_timeout": 1,
+        "rc_stale": 0,
+        "rc_ok": 0,
+        "stale_exists": False,
+    }
+    assert target.read_bytes() == b"v2-new"
+    assert not staged_ok.exists()
+    assert not staged_timeout.exists()
+    assert not backup.exists()
+    assert not marker.exists()

@@ -214,6 +214,7 @@ EXPORTS: dict[str, str] = {
     # environment
     "CONTAINER_SUPERVISOR_PID_ENV": "environment",
     "DEPLOYMENT_ENV_ENV": "environment",
+    "WINDOWS_UPDATE_WAIT_PID_ENV": "environment",
     # feishu
     "ALLOWED_FEISHU_DOMAINS": "feishu",
     "DEFAULT_FEISHU_DOMAIN": "feishu",

@@ -1167,6 +1167,219 @@ function Get-OpenSreInstallMarkerState {
     }
 }
 
+function Get-OpenSreDeferredSwapMutexName {
+    param([Parameter(Mandatory = $true)][string]$TargetPath)
+
+    $fullPath = [System.IO.Path]::GetFullPath($TargetPath).ToLowerInvariant()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($fullPath)
+        $hash = $sha.ComputeHash($bytes)
+        $hex = ([System.BitConverter]::ToString($hash) -replace "-", "").Substring(0, 16).ToLowerInvariant()
+        return "Local\OpenSRE-Update-$hex"
+    }
+    finally {
+        $sha.Dispose()
+    }
+}
+
+function Test-OpenSreBinaryInUse {
+    param([Parameter(Mandatory = $true)][string]$TargetPath)
+
+    $targetFull = [System.IO.Path]::GetFullPath($TargetPath)
+    foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
+        try {
+            $procPath = $proc.Path
+            if ($procPath -and ([System.IO.Path]::GetFullPath($procPath) -ieq $targetFull)) {
+                return $true
+            }
+        }
+        catch {
+            continue
+        }
+    }
+    return $false
+}
+
+function Invoke-OpenSreDeferredBinarySwap {
+    param(
+        [Parameter(Mandatory = $true)][string]$TargetPath,
+        [Parameter(Mandatory = $true)][string]$StagedPath,
+        [Parameter(Mandatory = $true)][string]$BackupPath,
+        [Parameter(Mandatory = $true)][string]$MarkerPath,
+        [Parameter(Mandatory = $true)][string]$AttemptId,
+        [Parameter(Mandatory = $true)][string]$MutexName,
+        [int]$WaitPid = 0,
+        [int]$TimeoutSeconds = 1800,
+        [switch]$SkipProcessPathCheck
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $waitAlive = ($WaitPid -gt 0) -and [bool](Get-Process -Id $WaitPid -ErrorAction SilentlyContinue)
+        $pathInUse = $false
+        if (-not $SkipProcessPathCheck) {
+            $pathInUse = Test-OpenSreBinaryInUse -TargetPath $TargetPath
+        }
+        if (-not $waitAlive -and -not $pathInUse) {
+            break
+        }
+        Start-Sleep -Milliseconds 200
+    }
+
+    $stillWaiting = ($WaitPid -gt 0) -and [bool](Get-Process -Id $WaitPid -ErrorAction SilentlyContinue)
+    $stillInUse = (-not $SkipProcessPathCheck) -and (Test-OpenSreBinaryInUse -TargetPath $TargetPath)
+    if ($stillWaiting -or $stillInUse) {
+        Remove-Item -LiteralPath $StagedPath -Force -ErrorAction SilentlyContinue
+        Write-Error "Timed out waiting for opensre.exe processes to exit before replacing binary." -ErrorAction Continue
+        return 1
+    }
+
+    $mutex = New-Object System.Threading.Mutex($false, $MutexName)
+    $locked = $false
+    try {
+        try {
+            $locked = $mutex.WaitOne([TimeSpan]::FromSeconds(30))
+        }
+        catch [System.Threading.AbandonedMutexException] {
+            $locked = $true
+        }
+        if (-not $locked) {
+            Remove-Item -LiteralPath $StagedPath -Force -ErrorAction SilentlyContinue
+            Write-Error "Timed out acquiring update lock for binary replacement." -ErrorAction Continue
+            return 1
+        }
+
+        $activeAttempt = ""
+        if (Test-Path -LiteralPath $MarkerPath) {
+            $activeAttempt = ([string](Get-Content -LiteralPath $MarkerPath -Raw -ErrorAction SilentlyContinue)).Trim()
+        }
+        if ($activeAttempt -ne $AttemptId) {
+            Remove-Item -LiteralPath $StagedPath -Force -ErrorAction SilentlyContinue
+            return 0
+        }
+        if (-not (Test-Path -LiteralPath $StagedPath)) {
+            return 1
+        }
+
+        $swapped = $false
+        $lastError = $null
+        for ($attempt = 0; $attempt -lt 15; $attempt++) {
+            try {
+                if (Test-Path -LiteralPath $BackupPath) {
+                    Remove-Item -LiteralPath $BackupPath -Force -ErrorAction SilentlyContinue
+                }
+                if (Test-Path -LiteralPath $TargetPath) {
+                    Move-Item -LiteralPath $TargetPath -Destination $BackupPath -Force -ErrorAction Stop
+                }
+                Move-Item -LiteralPath $StagedPath -Destination $TargetPath -Force -ErrorAction Stop
+                if (Test-Path -LiteralPath $BackupPath) {
+                    Remove-Item -LiteralPath $BackupPath -Force -ErrorAction SilentlyContinue
+                }
+                Remove-Item -LiteralPath $MarkerPath -Force -ErrorAction SilentlyContinue
+                $swapped = $true
+                break
+            }
+            catch {
+                $lastError = $_
+                if ((-not (Test-Path -LiteralPath $TargetPath)) -and (Test-Path -LiteralPath $BackupPath)) {
+                    Move-Item -LiteralPath $BackupPath -Destination $TargetPath -Force -ErrorAction SilentlyContinue
+                }
+                Start-Sleep -Milliseconds 200
+            }
+        }
+        if (-not $swapped) {
+            Remove-Item -LiteralPath $StagedPath -Force -ErrorAction SilentlyContinue
+            Write-Error "Failed to replace '$TargetPath': $lastError" -ErrorAction Continue
+            return 1
+        }
+        return 0
+    }
+    finally {
+        if ($locked) {
+            $mutex.ReleaseMutex()
+        }
+        $mutex.Dispose()
+    }
+}
+
+function Start-OpenSreDeferredBinarySwap {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceBinaryPath,
+        [Parameter(Mandatory = $true)][string]$TargetBinaryPath,
+        [Parameter(Mandatory = $true)][int]$WaitPid
+    )
+
+    $attemptId = [System.Guid]::NewGuid().ToString("N")
+    $stagedPath = "$TargetBinaryPath.staged.$PID.$attemptId"
+    $backupPath = "$TargetBinaryPath.bak.$PID.$attemptId"
+    $markerPath = "$TargetBinaryPath.staged.latest"
+    $mutexName = Get-OpenSreDeferredSwapMutexName -TargetPath $TargetBinaryPath
+    $targetDir = Split-Path -Parent $TargetBinaryPath
+
+    Invoke-OpenSreStep -Name "[6/6] Staging binary" -Detail $stagedPath -Operation {
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+        Copy-Item -LiteralPath $SourceBinaryPath -Destination $stagedPath -Force
+        $mutex = New-Object System.Threading.Mutex($false, $mutexName)
+        $locked = $false
+        try {
+            try {
+                $locked = $mutex.WaitOne([TimeSpan]::FromSeconds(10))
+            }
+            catch [System.Threading.AbandonedMutexException] {
+                $locked = $true
+            }
+            Set-Content -LiteralPath $markerPath -Value $attemptId -Encoding Ascii -NoNewline
+        }
+        finally {
+            if ($locked) {
+                $mutex.ReleaseMutex()
+            }
+            $mutex.Dispose()
+        }
+    }
+
+    $inUseDef = (Get-Command Test-OpenSreBinaryInUse).Definition
+    $swapDef = (Get-Command Invoke-OpenSreDeferredBinarySwap).Definition
+    $runnerScript = @"
+function Test-OpenSreBinaryInUse {
+$inUseDef
+}
+function Invoke-OpenSreDeferredBinarySwap {
+$swapDef
+}
+`$rc = Invoke-OpenSreDeferredBinarySwap ``
+    -TargetPath `$env:OPENSRE_SWAP_TARGET ``
+    -StagedPath `$env:OPENSRE_SWAP_STAGED ``
+    -BackupPath `$env:OPENSRE_SWAP_BACKUP ``
+    -MarkerPath `$env:OPENSRE_SWAP_MARKER ``
+    -AttemptId `$env:OPENSRE_SWAP_ATTEMPT ``
+    -MutexName `$env:OPENSRE_SWAP_MUTEX ``
+    -WaitPid ([int]`$env:OPENSRE_SWAP_WAIT_PID)
+exit `$rc
+"@
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($runnerScript))
+    try {
+        $env:OPENSRE_SWAP_TARGET = $TargetBinaryPath
+        $env:OPENSRE_SWAP_STAGED = $stagedPath
+        $env:OPENSRE_SWAP_BACKUP = $backupPath
+        $env:OPENSRE_SWAP_MARKER = $markerPath
+        $env:OPENSRE_SWAP_ATTEMPT = $attemptId
+        $env:OPENSRE_SWAP_MUTEX = $mutexName
+        $env:OPENSRE_SWAP_WAIT_PID = [string]$WaitPid
+        Start-Process -FilePath "powershell" -WindowStyle Hidden -ArgumentList @("-NoProfile", "-EncodedCommand", $encoded) | Out-Null
+    }
+    finally {
+        Remove-Item Env:OPENSRE_SWAP_TARGET -ErrorAction SilentlyContinue
+        Remove-Item Env:OPENSRE_SWAP_STAGED -ErrorAction SilentlyContinue
+        Remove-Item Env:OPENSRE_SWAP_BACKUP -ErrorAction SilentlyContinue
+        Remove-Item Env:OPENSRE_SWAP_MARKER -ErrorAction SilentlyContinue
+        Remove-Item Env:OPENSRE_SWAP_ATTEMPT -ErrorAction SilentlyContinue
+        Remove-Item Env:OPENSRE_SWAP_MUTEX -ErrorAction SilentlyContinue
+        Remove-Item Env:OPENSRE_SWAP_WAIT_PID -ErrorAction SilentlyContinue
+    }
+}
+
 function Install-OpenSre {
     $installMarkerState = Get-OpenSreInstallMarkerState
     $repo = if ($env:OPENSRE_INSTALL_REPO) { $env:OPENSRE_INSTALL_REPO } else { "Tracer-Cloud/opensre" }
@@ -1295,36 +1508,10 @@ function Install-OpenSre {
         }
 
         if ($deferReplace) {
-            $stagedPath = "$installedBinaryPath.staged"
-            $backupPath = "$installedBinaryPath.bak"
-            Invoke-OpenSreStep -Name "[6/6] Staging binary" -Detail $stagedPath -Operation {
-                New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-                Copy-Item -LiteralPath $binaryPath -Destination $stagedPath -Force
-            }
-            $helperScript = @"
-`$deadline = (Get-Date).AddSeconds(30)
-while ((Get-Date) -lt `$deadline) {
-    if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }
-    Start-Sleep -Milliseconds 150
-}
-try {
-    if (Test-Path -LiteralPath '$backupPath') { Remove-Item -LiteralPath '$backupPath' -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath '$installedBinaryPath') {
-        Move-Item -LiteralPath '$installedBinaryPath' -Destination '$backupPath' -Force -ErrorAction Stop
-    }
-    Move-Item -LiteralPath '$stagedPath' -Destination '$installedBinaryPath' -Force -ErrorAction Stop
-    if (Test-Path -LiteralPath '$backupPath') { Remove-Item -LiteralPath '$backupPath' -Force -ErrorAction SilentlyContinue }
-}
-catch {
-    if ((-not (Test-Path -LiteralPath '$installedBinaryPath')) -and (Test-Path -LiteralPath '$backupPath')) {
-        Move-Item -LiteralPath '$backupPath' -Destination '$installedBinaryPath' -Force -ErrorAction SilentlyContinue
-    }
-    Write-Error "Failed to replace '$installedBinaryPath' (another opensre.exe session may still be running): `$_"
-    exit 1
-}
-"@
-            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($helperScript))
-            Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", $encoded) | Out-Null
+            Start-OpenSreDeferredBinarySwap `
+                -SourceBinaryPath $binaryPath `
+                -TargetBinaryPath $installedBinaryPath `
+                -WaitPid $waitPid
         }
         else {
             Invoke-OpenSreStep -Name "[6/6] Installing binary" -Detail $installedBinaryPath -Operation {
