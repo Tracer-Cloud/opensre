@@ -460,3 +460,21 @@ def test_current_trigger_accepts_both_dst_fold_ticks_and_rejects_old_slot() -> N
     assert not obsolete_schedule_tick(task, "2026-10-25T00:30:00Z")
     assert not obsolete_schedule_tick(task, "2026-10-25T01:30:00Z")
     assert obsolete_schedule_tick(task, "2026-10-25T01:45:00Z")
+
+
+def test_work_item_reminder_uses_run_at_instead_of_cron_after_cutover() -> None:
+    from config.constants.work_items import WORK_ITEM_REMINDER_RUN_AT_PARAM
+
+    task = ScheduledTask(
+        kind=TaskKind.WORK_ITEM_REMINDER,
+        cron="",
+        timezone="UTC",
+        provider=Provider.INTERACTIVE_SHELL,
+        params={
+            SCHEDULER_SCHEDULE_CHANGED_AT_PARAM: "2026-10-24T00:00:00+00:00",
+            WORK_ITEM_REMINDER_RUN_AT_PARAM: "2026-10-25T09:00:00+00:00",
+        },
+    )
+    assert not obsolete_schedule_tick(task, "2026-10-25T09:00:00Z")
+    assert obsolete_schedule_tick(task, "2026-10-25T10:00:00Z")
+    assert obsolete_schedule_tick(task, "2026-10-23T09:00:00Z")
