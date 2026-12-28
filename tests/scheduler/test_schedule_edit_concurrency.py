@@ -471,6 +471,7 @@ def test_work_item_reminder_uses_run_at_instead_of_cron_after_cutover() -> None:
         timezone="UTC",
         provider=Provider.INTERACTIVE_SHELL,
         params={
+            "work_item_id": "item-1",
             SCHEDULER_SCHEDULE_CHANGED_AT_PARAM: "2026-10-24T00:00:00+00:00",
             WORK_ITEM_REMINDER_RUN_AT_PARAM: "2026-10-25T09:00:00+00:00",
         },
