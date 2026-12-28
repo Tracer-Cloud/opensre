@@ -33,7 +33,7 @@ def obsolete_schedule_tick(
                 run_date = datetime.fromisoformat(run_at)
                 if run_date.tzinfo is None:
                     return True
-                return run_date.astimezone(UTC) != fired_at.astimezone(UTC)
+                return run_date.astimezone(UTC).replace(microsecond=0) != fired_at.astimezone(UTC)
         trigger = build_cron_trigger(task.cron, task.timezone)
         next_fire = trigger.get_next_fire_time(None, fired_at)
         return next_fire is None or next_fire.astimezone(UTC) != fired_at.astimezone(UTC)

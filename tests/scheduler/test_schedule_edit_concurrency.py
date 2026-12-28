@@ -479,3 +479,23 @@ def test_work_item_reminder_uses_run_at_instead_of_cron_after_cutover() -> None:
     assert not obsolete_schedule_tick(task, "2026-10-25T09:00:00Z")
     assert obsolete_schedule_tick(task, "2026-10-25T10:00:00Z")
     assert obsolete_schedule_tick(task, "2026-10-23T09:00:00Z")
+
+
+def test_work_item_reminder_matches_whole_second_tick_when_run_at_has_subseconds() -> None:
+    from config.constants.work_items import WORK_ITEM_REMINDER_RUN_AT_PARAM
+    from infrastructure.scheduling.scheduler.runner import _compute_fire_time
+
+    run_at = datetime.fromisoformat("2026-10-25T09:00:00.500000+00:00")
+    task = ScheduledTask(
+        kind=TaskKind.WORK_ITEM_REMINDER,
+        cron="",
+        timezone="UTC",
+        provider=Provider.INTERACTIVE_SHELL,
+        params={
+            "work_item_id": "item-1",
+            SCHEDULER_SCHEDULE_CHANGED_AT_PARAM: "2026-10-24T00:00:00+00:00",
+            WORK_ITEM_REMINDER_RUN_AT_PARAM: run_at.isoformat(),
+        },
+    )
+    assert not obsolete_schedule_tick(task, _compute_fire_time(run_at))
+    assert obsolete_schedule_tick(task, "2026-10-25T09:00:01Z")
