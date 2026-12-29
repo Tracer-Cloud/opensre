@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import mcp_types as types
 
 from integrations.github.tools.file_contents import get_github_file_contents
 from tests.tools.conftest import BaseToolContract, mock_agent_state
@@ -129,3 +131,46 @@ def test_run_falls_back_to_resource_text_when_structured_content_absent() -> Non
         )
     assert result["available"] is True
     assert result["file"]["content"] == "def main(): pass"
+
+
+def test_run_keeps_resource_link_for_large_file() -> None:
+    """Files of 1 MB or more arrive as a text notice plus a resource link."""
+    notice = "File data/dump.json is too large to display (2097152 bytes)."
+    uri = "repo://org/repo/sha/abc123/contents/data/dump.json"
+    session = MagicMock()
+    session.call_tool = AsyncMock(
+        return_value=types.CallToolResult(
+            content=[
+                types.TextContent(type="text", text=notice),
+                types.ResourceLink(
+                    type="resource_link",
+                    uri=uri,
+                    name="data/dump.json",
+                    mime_type="application/json",
+                    size=2097152,
+                ),
+            ]
+        )
+    )
+    with patch("integrations.github.mcp._open_github_mcp_session") as open_session:
+        open_session.return_value.__aenter__.return_value = session
+        result = get_github_file_contents(
+            github_connection_origin="webapp",
+            owner="org",
+            repo="repo",
+            path="data/dump.json",
+            github_url="http://mcp",
+            github_mode="streamable-http",
+            github_token="tok",
+        )
+    assert result["available"] is True
+    assert result["content"] == [
+        {"type": "text", "text": notice},
+        {
+            "type": "resource_link",
+            "uri": uri,
+            "name": "data/dump.json",
+            "mime_type": "application/json",
+            "size": 2097152,
+        },
+    ]
