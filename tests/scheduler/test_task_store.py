@@ -438,6 +438,39 @@ class TestReloadSignal:
         assert record_task_success(added.id, store_path) is True
         assert signals == []
 
+    def test_record_task_success_skips_queued_runs_while_holding_store_lock(
+        self, store_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from filelock import FileLock, Timeout
+
+        from infrastructure.scheduling.scheduler.storage import task_store
+
+        one_shot = ScheduledTask(
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 9 * * *",
+            provider=Provider.TELEGRAM,
+            chat_id="-100123",
+            params={"disable_after_success": "true"},
+        )
+        added = add_task(one_shot, store_path)
+        lock_held_during_cleanup: list[bool] = []
+        real_skip = task_store.skip_queued_runs
+
+        def _checking_skip(task_id: str, *, reason: str, db_path: Path | None = None) -> int:
+            probe = FileLock(task_store._lock_path(store_path), timeout=0)
+            try:
+                probe.acquire()
+            except Timeout:
+                lock_held_during_cleanup.append(True)
+            else:
+                probe.release()
+                lock_held_during_cleanup.append(False)
+            return real_skip(task_id, reason=reason, db_path=db_path)
+
+        monkeypatch.setattr(task_store, "skip_queued_runs", _checking_skip)
+        assert record_task_success(added.id, store_path) is True
+        assert lock_held_during_cleanup == [True]
+
 
 class TestStoreSurvivesTornWrites:
     """A crash mid-write, or a store that will not parse, must not lose tasks."""

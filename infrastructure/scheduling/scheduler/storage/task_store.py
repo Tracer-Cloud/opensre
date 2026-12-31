@@ -596,13 +596,16 @@ def record_task_success(task_id: str, store_path: Path | None = None) -> bool:
                     disabled = bool(task.enabled)
                     entry["enabled"] = False
                 _save_raw(path, raw)
+                if disabled:
+                    skip_queued_runs(
+                        task_id, reason="disabled", db_path=_run_database_for_store(path)
+                    )
                 found = True
                 break
     if not found:
         return False
     if disabled:
         reload_signal.request_scheduler_reload()
-        skip_queued_runs(task_id, reason="disabled", db_path=_run_database_for_store(path))
     return True
 
 
