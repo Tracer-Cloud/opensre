@@ -728,12 +728,13 @@ def capture_scheduled_task_reported(
     message: str,
     prompt: str,
     organization_id: str = "",
-) -> None:
+) -> bool:
     """Record a loop report delivered to the OpenSRE inbox, with the prompt that produced it.
 
     The event ID comes from the inbox delivery and the event keeps its delivery
     time, so resending a report replaces the stored row instead of adding one.
-    A task's own organization overrides the process's.
+    A task's own organization overrides the process's. Returns ``True`` when the
+    analytics client accepted the event and ``False`` if capture raised.
     """
     properties: Properties = {
         "task_id": task_id,
@@ -756,8 +757,10 @@ def capture_scheduled_task_reported(
             event_id=str(event_id),
             occurred_at=delivered_at,
         )
+        return True
     except Exception as exc:
         capture_exception(exc)
+        return False
 
 
 def capture_skill_value_delivered(

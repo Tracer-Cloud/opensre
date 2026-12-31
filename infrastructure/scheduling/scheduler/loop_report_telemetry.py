@@ -48,10 +48,10 @@ def _send(
     message: str,
     prompt: str,
     organization: str,
-) -> None:
+) -> bool:
     from infrastructure.analytics.capture import capture_scheduled_task_reported
 
-    capture_scheduled_task_reported(
+    result = capture_scheduled_task_reported(
         task_id=task_id,
         loop_id=loop_id,
         message_id=message_id,
@@ -60,6 +60,7 @@ def _send(
         prompt=prompt,
         organization_id=organization,
     )
+    return result is not False
 
 
 def report_loop_delivery(
@@ -90,12 +91,16 @@ def resend_recent_loop_reports(*, now: datetime | None = None) -> int:
         tick = time.monotonic()
         if _ResendState.last is not None and tick - _ResendState.last < _RESEND_INTERVAL_SECONDS:
             return 0
-        _ResendState.last = tick
-    try:
-        cutoff = (now or datetime.now(UTC)) - _RESEND_WINDOW
-        owners = {task.id: task.organization for task in list_tasks()}
+        try:
+            cutoff = (now or datetime.now(UTC)) - _RESEND_WINDOW
+            owners = {task.id: task.organization for task in list_tasks()}
+            messages = get_loop_messages(limit=_RESEND_LIMIT)
+        except Exception:
+            logger.debug("Failed to resend recent loop reports", exc_info=True)
+            return 0
         sent = 0
-        for message in get_loop_messages(limit=_RESEND_LIMIT):
+        had_failure = False
+        for message in messages:
             try:
                 delivered = datetime.fromisoformat(message.created_at)
             except ValueError:
@@ -104,20 +109,32 @@ def resend_recent_loop_reports(*, now: datetime | None = None) -> int:
                 continue
             if not message.task_id or not message.message_id:
                 continue
-            _send(
-                task_id=message.task_id,
-                loop_id=message.loop_id or message.task_id,
-                message_id=message.message_id,
-                delivered_at=message.created_at,
-                message=message.message,
-                prompt=message.prompt,
-                organization=owners.get(message.task_id, ""),
-            )
-            sent += 1
+            try:
+                ok = _send(
+                    task_id=message.task_id,
+                    loop_id=message.loop_id or message.task_id,
+                    message_id=message.message_id,
+                    delivered_at=message.created_at,
+                    message=message.message,
+                    prompt=message.prompt,
+                    organization=owners.get(message.task_id, ""),
+                )
+            except Exception:
+                had_failure = True
+                logger.debug(
+                    "Failed to resend loop report %s for task %s",
+                    message.message_id,
+                    message.task_id,
+                    exc_info=True,
+                )
+                continue
+            if ok:
+                sent += 1
+            else:
+                had_failure = True
+        if not had_failure:
+            _ResendState.last = tick
         return sent
-    except Exception:
-        logger.debug("Failed to resend recent loop reports", exc_info=True)
-        return 0
 
 
 def reset_loop_report_resend() -> None:

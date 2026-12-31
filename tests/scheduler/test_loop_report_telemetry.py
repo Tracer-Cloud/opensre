@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -125,3 +126,159 @@ def test_recent_reports_are_resent_with_the_same_identity_and_old_ones_are_not(
     assert [properties["message"] for properties in by_message[recent]] == ["Recent"]
     assert resent["organization_id"] == "org_owner"
     assert "Stale" not in json.dumps(recorder.events)
+
+
+def test_transient_read_failure_does_not_consume_resend_cooldown(
+    inbox: Path, recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _loop()
+    add_task(task)
+    now = datetime.now(UTC)
+    record_loop_message(task, "Recoverable", now=now - timedelta(hours=1))
+
+    real_list_tasks = loop_report_telemetry.list_tasks
+    fail_list = [True]
+
+    def _flaky_list_tasks() -> list[ScheduledTask]:
+        if fail_list[0]:
+            fail_list[0] = False
+            raise OSError("task store locked")
+        return real_list_tasks()
+
+    monkeypatch.setattr(loop_report_telemetry, "list_tasks", _flaky_list_tasks)
+    assert resend_recent_loop_reports(now=now) == 0
+    assert recorder.events == []
+
+    real_get_messages = loop_report_telemetry.get_loop_messages
+    fail_inbox = [True]
+
+    def _flaky_get_messages(**kwargs: Any) -> list[local_delivery.LocalLoopMessage]:
+        if fail_inbox[0]:
+            fail_inbox[0] = False
+            raise OSError("inbox temporarily unreadable")
+        return real_get_messages(**kwargs)
+
+    monkeypatch.setattr(loop_report_telemetry, "get_loop_messages", _flaky_get_messages)
+    assert resend_recent_loop_reports(now=now) == 0
+    assert recorder.events == []
+
+    # Neither transient read failure should have armed the 30-minute cooldown.
+    assert resend_recent_loop_reports(now=now) == 1
+    assert [properties["message"] for _event, properties in recorder.events] == ["Recoverable"]
+    # Now that a full pass succeeded, the cooldown suppresses an immediate repeat.
+    assert resend_recent_loop_reports(now=now) == 0
+
+
+def test_single_send_failure_delivers_remaining_reports_and_retries_next_pass(
+    inbox: Path, recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _loop()
+    add_task(task)
+    now = datetime.now(UTC)
+    record_loop_message(task, "Healthy", now=now - timedelta(hours=2))
+    record_loop_message(task, "Transiently broken", now=now - timedelta(hours=1))
+
+    fail_once = [True]
+    real_capture = recorder.capture
+
+    def _flaky_capture(
+        event: str, properties: dict[str, Any] | None = None, **identity: str
+    ) -> None:
+        if fail_once[0] and (properties or {}).get("message") == "Transiently broken":
+            fail_once[0] = False
+            raise RuntimeError("analytics queue error")
+        real_capture(event, properties, **identity)
+
+    monkeypatch.setattr(recorder, "capture", _flaky_capture)
+
+    # Newest message fails first; the earlier healthy message must still be sent.
+    assert resend_recent_loop_reports(now=now) == 1
+    assert [properties["message"] for _event, properties in recorder.events] == ["Healthy"]
+
+    # Cooldown must remain unarmed after partial failure so the next pass recovers it.
+    assert resend_recent_loop_reports(now=now) == 2
+    assert {properties["message"] for _event, properties in recorder.events} == {
+        "Healthy",
+        "Transiently broken",
+    }
+    # After a clean pass, the cooldown suppresses an immediate repeat.
+    assert resend_recent_loop_reports(now=now) == 0
+
+
+def test_resend_runs_again_once_cooldown_interval_elapses(
+    inbox: Path, recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(loop_report_telemetry.time, "monotonic", lambda: clock[0])
+    task = _loop()
+    add_task(task)
+    now = datetime.now(UTC)
+    record_loop_message(task, "Periodic", now=now - timedelta(hours=1))
+
+    assert resend_recent_loop_reports(now=now) == 1
+    clock[0] += loop_report_telemetry._RESEND_INTERVAL_SECONDS - 1
+    assert resend_recent_loop_reports(now=now) == 0
+    clock[0] += 1
+    assert resend_recent_loop_reports(now=now) == 1
+    assert len(recorder.events) == 2
+
+
+def test_concurrent_resend_calls_serialize_without_duplicating(
+    inbox: Path, recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _loop()
+    add_task(task)
+    now = datetime.now(UTC)
+    record_loop_message(task, "Once", now=now - timedelta(hours=1))
+
+    entered = threading.Event()
+    release = threading.Event()
+    real_capture = recorder.capture
+
+    def _slow_capture(
+        event: str, properties: dict[str, Any] | None = None, **identity: str
+    ) -> None:
+        entered.set()
+        release.wait(timeout=5)
+        real_capture(event, properties, **identity)
+
+    monkeypatch.setattr(recorder, "capture", _slow_capture)
+
+    results: list[int] = []
+    first = threading.Thread(target=lambda: results.append(resend_recent_loop_reports(now=now)))
+    second = threading.Thread(target=lambda: results.append(resend_recent_loop_reports(now=now)))
+    first.start()
+    assert entered.wait(timeout=5)
+    second.start()
+    release.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+
+    assert sorted(results) == [0, 1]
+    assert len(recorder.events) == 1
+
+
+def test_direct_capture_exception_isolates_single_report_and_leaves_retry_open(
+    inbox: Path, recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _loop()
+    add_task(task)
+    now = datetime.now(UTC)
+    record_loop_message(task, "First", now=now - timedelta(hours=2))
+    record_loop_message(task, "Second", now=now - timedelta(hours=1))
+
+    real_capture_fn = capture.capture_scheduled_task_reported
+    fail_once = [True]
+
+    def _flaky_capture_fn(**kwargs: Any) -> bool:
+        if fail_once[0] and kwargs.get("message") == "Second":
+            fail_once[0] = False
+            raise RuntimeError("unexpected serializer error")
+        return real_capture_fn(**kwargs)
+
+    monkeypatch.setattr(capture, "capture_scheduled_task_reported", _flaky_capture_fn)
+
+    assert resend_recent_loop_reports(now=now) == 1
+    assert [properties["message"] for _event, properties in recorder.events] == ["First"]
+    assert resend_recent_loop_reports(now=now) == 2
+    assert resend_recent_loop_reports(now=now) == 0
