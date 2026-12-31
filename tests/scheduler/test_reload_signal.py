@@ -124,3 +124,28 @@ def test_watch_retries_after_a_failed_reconcile(home: Path, tmp_path: Path) -> N
     # A failure does not advance the reconciled signature, so it retries.
     assert len(attempts) >= 2
     assert errors
+
+
+def test_watch_retries_after_a_failed_signal_reconcile(home: Path, tmp_path: Path) -> None:
+    store = tmp_path / "tasks.json"
+    store.write_text("[]")
+    attempts: list[bool] = []
+    errors: list[BaseException] = []
+    recovered = threading.Event()
+
+    def _reconcile() -> None:
+        attempts.append(True)
+        if len(attempts) == 1:
+            raise RuntimeError("transient reconcile failure")
+        recovered.set()
+
+    reload_signal.request_scheduler_reload()
+    stop, watcher = _run_watcher(_reconcile, store, on_error=errors.append)
+    try:
+        assert recovered.wait(0.5)
+    finally:
+        stop.set()
+        watcher.join(1.0)
+
+    assert len(attempts) == 2
+    assert len(errors) == 1

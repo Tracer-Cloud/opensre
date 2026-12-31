@@ -84,14 +84,17 @@ def watch_and_reconcile(
     reconcile failure the signature is not advanced, so the next poll retries.
     """
     last = _store_signature(store_path)
+    pending_signal = False
     while not stop_event.wait(poll_seconds):
-        signalled = consume_scheduler_reload_request()
+        if consume_scheduler_reload_request():
+            pending_signal = True
         signature = _store_signature(store_path)
-        if not signalled and signature == last:
+        if not pending_signal and signature == last:
             continue
         try:
             reconcile()
             last = signature
+            pending_signal = False
         except Exception as exc:  # noqa: BLE001
             if on_error is not None:
                 on_error(exc)
