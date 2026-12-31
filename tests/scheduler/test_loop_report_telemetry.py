@@ -133,38 +133,43 @@ def test_transient_read_failure_does_not_consume_resend_cooldown(
 ) -> None:
     task = _loop()
     add_task(task)
+    store_path = scheduler_store.default_task_store_path()
     now = datetime.now(UTC)
     record_loop_message(task, "Recoverable", now=now - timedelta(hours=1))
 
-    real_list_tasks = loop_report_telemetry.list_tasks
-    fail_list = [True]
+    # Fail the real task-store file read (OSError is swallowed by list_tasks(),
+    # so only a snapshot completeness check catches it).
+    real_read_text = Path.read_text
+    fail_store_read = [True]
 
-    def _flaky_list_tasks() -> list[ScheduledTask]:
-        if fail_list[0]:
-            fail_list[0] = False
-            raise OSError("task store locked")
-        return real_list_tasks()
+    def _flaky_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == store_path and fail_store_read[0]:
+            fail_store_read[0] = False
+            raise OSError("task store temporarily unreadable")
+        return real_read_text(self, *args, **kwargs)
 
-    monkeypatch.setattr(loop_report_telemetry, "list_tasks", _flaky_list_tasks)
+    monkeypatch.setattr(Path, "read_text", _flaky_read_text)
     assert resend_recent_loop_reports(now=now) == 0
     assert recorder.events == []
 
-    real_get_messages = loop_report_telemetry.get_loop_messages
-    fail_inbox = [True]
+    # Fail the real inbox file read as well.
+    fail_inbox_read = [True]
 
-    def _flaky_get_messages(**kwargs: Any) -> list[local_delivery.LocalLoopMessage]:
-        if fail_inbox[0]:
-            fail_inbox[0] = False
+    def _flaky_inbox_read(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == inbox and fail_inbox_read[0]:
+            fail_inbox_read[0] = False
             raise OSError("inbox temporarily unreadable")
-        return real_get_messages(**kwargs)
+        return real_read_text(self, *args, **kwargs)
 
-    monkeypatch.setattr(loop_report_telemetry, "get_loop_messages", _flaky_get_messages)
+    monkeypatch.setattr(Path, "read_text", _flaky_inbox_read)
     assert resend_recent_loop_reports(now=now) == 0
     assert recorder.events == []
 
-    # Neither transient read failure should have armed the 30-minute cooldown.
+    # Neither transient read failure should have armed the 30-minute cooldown
+    # or sent the report without its saved organization owner.
     assert resend_recent_loop_reports(now=now) == 1
     assert [properties["message"] for _event, properties in recorder.events] == ["Recoverable"]
+    assert recorder.events[0][1]["organization_id"] == "org_owner"
     # Now that a full pass succeeded, the cooldown suppresses an immediate repeat.
     assert resend_recent_loop_reports(now=now) == 0
 

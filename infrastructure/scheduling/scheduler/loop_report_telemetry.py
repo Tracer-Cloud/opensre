@@ -19,7 +19,7 @@ from infrastructure.scheduling.scheduler.loop_constants import (
     LOOP_GROUP_ID_PARAM,
     LOOP_PROMPT_PARAM,
 )
-from infrastructure.scheduling.scheduler.storage import list_tasks
+from infrastructure.scheduling.scheduler.storage import get_task_store_snapshot
 from infrastructure.scheduling.scheduler.types import ScheduledTask
 
 logger = logging.getLogger(__name__)
@@ -93,7 +93,11 @@ def resend_recent_loop_reports(*, now: datetime | None = None) -> int:
             return 0
         try:
             cutoff = (now or datetime.now(UTC)) - _RESEND_WINDOW
-            owners = {task.id: task.organization for task in list_tasks()}
+            snapshot = get_task_store_snapshot(lock_timeout_seconds=5)
+            if not snapshot.complete:
+                logger.debug("Skipping loop report resend while task store snapshot is incomplete")
+                return 0
+            owners = {task.id: task.organization for task in snapshot.tasks}
             messages = get_loop_messages(limit=_RESEND_LIMIT)
         except Exception:
             logger.debug("Failed to resend recent loop reports", exc_info=True)
