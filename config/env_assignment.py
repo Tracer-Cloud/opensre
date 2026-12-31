@@ -15,6 +15,7 @@ from pathlib import Path
 # The prefix must be a whole word (``export KEY=``), not a key that merely starts
 # with those letters (``exportable=1``).
 _ENV_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
+_INLINE_COMMENT = re.compile(r"\s+#")
 
 
 def env_assignment_key(line: str) -> str | None:
@@ -23,11 +24,34 @@ def env_assignment_key(line: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _parse_env_value(raw_value: str) -> str:
+    """Strip inline ``#`` comments and surrounding quotes from an assignment value."""
+    value = raw_value.strip()
+    if not value or value.startswith("#"):
+        return ""
+    if value[0] in ('"', "'"):
+        quote = value[0]
+        idx = 1
+        while idx < len(value):
+            char = value[idx]
+            if quote == '"' and char == "\\":
+                idx += 2
+                continue
+            if char == quote:
+                trailing = value[idx + 1 :].lstrip()
+                if not trailing or trailing.startswith("#"):
+                    return value[1:idx]
+                break
+            idx += 1
+    return _INLINE_COMMENT.split(value, maxsplit=1)[0].rstrip().strip('"').strip("'")
+
+
 def load_env_file(path: Path, *, override: bool = False) -> None:
     """Export each assignment in ``path`` to ``os.environ``; a missing file is a no-op.
 
-    Blank lines and ``#`` / ``;`` comments are skipped and surrounding quotes are
-    stripped. A key already in the environment is kept unless ``override``.
+    Blank lines and ``#`` / ``;`` comments are skipped, inline ``#`` comments on
+    unquoted or after quoted values are stripped, and surrounding quotes are
+    removed. A key already in the environment is kept unless ``override``.
     """
     if not path.exists():
         return
@@ -38,7 +62,7 @@ def load_env_file(path: Path, *, override: bool = False) -> None:
         key = env_assignment_key(line)
         if not key:
             continue
-        value = line.split("=", 1)[1].strip().strip('"').strip("'")
+        value = _parse_env_value(line.split("=", 1)[1])
         if override or key not in os.environ:
             os.environ[key] = value
 
