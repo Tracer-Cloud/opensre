@@ -584,6 +584,8 @@ def _job_registration_changed(previous: dict[str, object], updated: dict[str, ob
 def record_task_success(task_id: str, store_path: Path | None = None) -> bool:
     """Update completion fields on the latest task while preserving user edits."""
     path = store_path or default_task_store_path()
+    found = False
+    disabled = False
     with FileLock(_lock_path(path)):
         raw = _load_raw(path)
         for entry in raw:
@@ -591,10 +593,17 @@ def record_task_success(task_id: str, store_path: Path | None = None) -> bool:
                 task = ScheduledTask.model_validate(entry)
                 entry["last_run"] = datetime.now(UTC).isoformat()
                 if task.params.get("disable_after_success", "").strip().lower() == "true":
+                    disabled = bool(task.enabled)
                     entry["enabled"] = False
                 _save_raw(path, raw)
-                return True
-    return False
+                found = True
+                break
+    if not found:
+        return False
+    if disabled:
+        reload_signal.request_scheduler_reload()
+        skip_queued_runs(task_id, reason="disabled", db_path=_run_database_for_store(path))
+    return True
 
 
 __all__ = [

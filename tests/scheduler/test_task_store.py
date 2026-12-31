@@ -17,6 +17,7 @@ from infrastructure.scheduling.scheduler.storage.task_store import (
     get_task,
     get_task_store_snapshot,
     list_tasks,
+    record_task_success,
     remove_task,
     update_task,
 )
@@ -402,6 +403,39 @@ class TestReloadSignal:
         missing = self._task()
         missing.id = "does-not-exist"
         assert update_task(missing, store_path) is False
+        assert signals == []
+
+    def test_record_task_success_disabling_one_shot_signals_reload_and_skips_queued_runs(
+        self, store_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        one_shot = ScheduledTask(
+            kind=TaskKind.MANUAL_LOOP,
+            cron="0 9 * * *",
+            provider=Provider.TELEGRAM,
+            chat_id="-100123",
+            params={"disable_after_success": "true"},
+        )
+        added = add_task(one_shot, store_path)
+        db_path = _db_path(store_path)
+        assert try_queue_run(added.id, "2026-01-16T09:00:00Z", db_path=db_path) is True
+
+        signals = self._capture(monkeypatch)
+        assert record_task_success(added.id, store_path) is True
+
+        stored = get_task(added.id, store_path)
+        assert stored is not None and stored.enabled is False
+        assert signals == [True]
+        runs = get_runs(added.id, db_path=db_path)
+        assert len(runs) == 1
+        assert runs[0].status is TaskStatus.SKIPPED
+        assert runs[0].error == "disabled"
+
+    def test_record_task_success_recurring_does_not_signal_reload(
+        self, store_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        added = add_task(self._task(), store_path)
+        signals = self._capture(monkeypatch)
+        assert record_task_success(added.id, store_path) is True
         assert signals == []
 
 
