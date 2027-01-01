@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from config.constants.llm import LLM_AUTH_METHOD_ENV, LLM_PROVIDER_ENV, OPENSRE_LLM_CONNECTION_ENV
+from config.env_assignment import parse_env_value
 from config.env_file import (
     PROJECT_ENV_PATH,
     env_assignment_key,
@@ -84,7 +85,7 @@ def _env_value_from_lines(lines: list[str], key: str, *, keep_empty: bool = Fals
     for line in lines:
         if env_assignment_key(line) == key:
             _, _, rhs = line.partition("=")
-            value = rhs.strip().strip("\"'")
+            value = parse_env_value(rhs)
             return value if keep_empty else value or None
     return None
 
