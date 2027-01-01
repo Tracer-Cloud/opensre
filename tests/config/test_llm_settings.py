@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from config.constants.paths import PROJECT_ROOT
 from config.llm_auth.credentials import CredentialStatus
 from config.llm_settings import (
     LLMSettings,
@@ -14,6 +15,7 @@ from config.llm_settings import (
     resolve_llm_settings,
     resolve_llm_settings_verbose,
 )
+from config.local_env import OPENSRE_PROJECT_ENV_PATH_ENV
 
 
 def test_llm_settings_reject_provider_typos_with_suggestion() -> None:
@@ -418,3 +420,57 @@ def test_llm_provider_error_context_never_raises(monkeypatch) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "not-a-real-provider")
 
     assert llm_provider_error_context() == ""
+
+
+@pytest.mark.parametrize(
+    ("provider", "api_key_env", "base_url_env", "model_env"),
+    [
+        (
+            "custom-openai",
+            "CUSTOM_OPENAI_API_KEY",
+            "CUSTOM_OPENAI_BASE_URL",
+            "CUSTOM_OPENAI_MODEL",
+        ),
+        (
+            "custom-anthropic",
+            "CUSTOM_ANTHROPIC_API_KEY",
+            "CUSTOM_ANTHROPIC_BASE_URL",
+            "CUSTOM_ANTHROPIC_MODEL",
+        ),
+    ],
+)
+def test_env_example_blank_custom_provider_entries_fail_fast_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    api_key_env: str,
+    base_url_env: str,
+    model_env: str,
+) -> None:
+    """Copying ``.env.example`` must load blank custom entries as ``""``, not ``# e.g. ...``."""
+    import os
+
+    env_path = tmp_path / ".env"
+    env_path.write_text(
+        (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    monkeypatch.delenv("GRAFANA_CONFIG_SKIP_ENV_FILE", raising=False)
+    monkeypatch.setenv(OPENSRE_PROJECT_ENV_PATH_ENV, str(env_path))
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv(api_key_env, "sk-test")
+    for suffix in (
+        "BASE_URL",
+        "MODEL",
+        "REASONING_MODEL",
+        "CLASSIFICATION_MODEL",
+        "TOOLCALL_MODEL",
+    ):
+        prefix = base_url_env.removesuffix("_BASE_URL")
+        monkeypatch.delenv(f"{prefix}_{suffix}", raising=False)
+
+    with pytest.raises(ValidationError, match=f"requires {base_url_env} to be set"):
+        LLMSettings.from_env()
+
+    assert os.environ[base_url_env] == ""
+    assert os.environ[model_env] == ""

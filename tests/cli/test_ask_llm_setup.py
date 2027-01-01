@@ -204,3 +204,40 @@ def test_turn_failing_on_a_missing_key_names_the_catalog_provider(
     assert "custom_openai" not in outcome.error.message
     # `opensre ask` cannot run a slash command.
     assert "`/" not in outcome.error.message
+
+
+def test_env_example_blank_custom_openai_is_refused_before_the_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Copying ``.env.example`` must still refuse ``custom-openai`` when base URL is blank."""
+    from config.constants.paths import PROJECT_ROOT
+    from config.local_env import OPENSRE_PROJECT_ENV_PATH_ENV
+
+    env_path = tmp_path / ".env"
+    env_path.write_text(
+        (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    monkeypatch.delenv("GRAFANA_CONFIG_SKIP_ENV_FILE", raising=False)
+    monkeypatch.setenv(OPENSRE_PROJECT_ENV_PATH_ENV, str(env_path))
+    monkeypatch.setenv("LLM_PROVIDER", "custom-openai")
+    monkeypatch.setenv("CUSTOM_OPENAI_API_KEY", "sk-test")
+    for key in (
+        "CUSTOM_OPENAI_BASE_URL",
+        "CUSTOM_OPENAI_MODEL",
+        "CUSTOM_OPENAI_REASONING_MODEL",
+        "CUSTOM_OPENAI_CLASSIFICATION_MODEL",
+        "CUSTOM_OPENAI_TOOLCALL_MODEL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("config.account.account_llm_route", _signed_out)
+    monkeypatch.setattr(service, "_run_agent_turn", _turn_must_not_start)
+
+    outcome = service.run_ask(_PROMPT, allowed_tools=(), bypass_approvals=False)
+
+    assert outcome.status is AskStatus.ERROR
+    assert outcome.exit_code is AskExitCode.ERROR
+    assert outcome.error is not None
+    assert outcome.error.message.startswith(
+        "CUSTOM_OPENAI_BASE_URL is not set for custom-openai. Run `opensre onboard`"
+    )

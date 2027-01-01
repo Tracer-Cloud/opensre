@@ -28,7 +28,7 @@ import os
 from contextlib import suppress
 from pathlib import Path
 
-from config.env_assignment import env_assignment_key
+from config.env_assignment import env_assignment_key, format_env_value
 from config.env_key_sensitivity import is_sensitive_env_key
 from config.llm_auth.credentials import delete as delete_provider_auth
 from config.llm_auth.credentials import save_api_key
@@ -68,6 +68,7 @@ def set_env_value(lines: list[str], key: str, value: str) -> list[str]:
     """Return ``lines`` with ``key`` assigned to ``value`` (appended when absent)."""
     if "\n" in value or "\r" in value:
         raise ValueError(f"Refusing to write {key!r}: values must be a single line.")
+    formatted = format_env_value(value)
     updated: list[str] = []
     replaced = False
     for line in lines:
@@ -75,13 +76,13 @@ def set_env_value(lines: list[str], key: str, value: str) -> list[str]:
             updated.append(line)
             continue
         if not replaced:
-            updated.append(f"{key}={value}\n")
+            updated.append(f"{key}={formatted}\n")
             replaced = True
 
     if not replaced:
         if updated and not updated[-1].endswith("\n"):
             updated[-1] = updated[-1] + "\n"
-        updated.append(f"{key}={value}\n")
+        updated.append(f"{key}={formatted}\n")
     return updated
 
 
