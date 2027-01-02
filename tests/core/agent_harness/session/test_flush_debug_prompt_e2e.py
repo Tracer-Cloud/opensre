@@ -152,6 +152,113 @@ def test_e2e_shell_turn_runner_flush_compact_and_resume_with_prompt_log_disabled
     )
 
 
+def test_e2e_shell_goal_run_spanning_full_window_between_flushes_survives_resume(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A /goal run >11 exchanges after a prior flush must survive flush and /resume."""
+    from config.constants import paths as paths_constants
+    from config.constants.conversation_history import OPENSRE_STRUCTURED_HISTORY_ENV
+    from core.agent_harness.session_goal.goal import (
+        SessionGoal,
+        SessionGoalStatus,
+        attach_session_goal,
+    )
+
+    monkeypatch.setenv("OPENSRE_HOME", str(tmp_path))
+    monkeypatch.setattr(paths_constants, "OPENSRE_HOME_DIR", tmp_path, raising=False)
+    monkeypatch.setenv(PROMPT_LOG_DISABLED_ENV, "1")
+    monkeypatch.setenv(OPENSRE_STRUCTURED_HISTORY_ENV, "0")
+    configure_process(CLI_PROFILE)
+
+    responses = [
+        AgentLLMResponse(content="Baseline check complete."),
+        *[AgentLLMResponse(content=f"Goal step {idx} complete.") for idx in range(1, 15)],
+        AgentLLMResponse(content="Post-resume check complete."),
+    ]
+    fake_llm = FakeActionLLM(responses)
+    monkeypatch.setattr("core.llm.factory.get_llm", lambda *_args, **_kwargs: fake_llm)
+
+    def _evaluate_goal(goal: SessionGoal, _result: Any, *, session: Any = None) -> str:
+        updated = goal.with_completed(frozenset(range(goal.turns_used)))
+        if session is not None:
+            attach_session_goal(session, updated)
+        if updated.turns_used >= 14:
+            return SessionGoalStatus.ACHIEVED
+        return SessionGoalStatus.ACTIVE
+
+    monkeypatch.setattr(
+        "core.agent_harness.turns.headless_agent.build_session_goal_evaluator",
+        lambda *_args, **_kwargs: _evaluate_goal,
+    )
+
+    store = JsonlSessionStore()
+    session1 = Session(store=store)
+    session1.long_term_memory_enabled = False
+    session1.resolved_integrations_cache = {}
+    SessionManager(store=store, repo=JsonlSessionRepo()).open_store(session1)
+    session_id = session1.session_id
+    console, _buf = _capture()
+
+    turn0 = execute_shell_turn("Initial baseline check", session1, console, is_tty=False)
+    assert turn0.answered
+    assert turn0.primary_response_text == "Baseline check complete."
+    close_repl_session(session1, ReplState())
+
+    # Resume, then execute one multi-turn /goal run exceeding the 11-exchange retained window.
+    session2 = Session(store=store)
+    session2.long_term_memory_enabled = False
+    store.open_session(session2)
+    assert dispatch_slash(f"/resume {session_id[:8]}", session2, console) is True
+    attach_session_goal(
+        session2,
+        SessionGoal(
+            condition="Finish 14 investigation steps",
+            max_outer_turns=14,
+            checklist=tuple(f"step {idx}" for idx in range(1, 15)),
+        ),
+    )
+
+    goal_turn = execute_shell_turn("Run full investigation", session2, console, is_tty=False)
+    assert goal_turn.answered
+    assert goal_turn.primary_response_text == "Goal step 14 complete."
+
+    expected_goal_live = list(session2.agent.messages)
+    assert expected_goal_live[0][1].startswith(SESSION_SUMMARY_PREFIX)
+    assert "Initial baseline check" in expected_goal_live[0][1]
+    assert expected_goal_live[-1] == ("assistant", "Goal step 14 complete.")
+    assert len(expected_goal_live) == 23
+
+    close_repl_session(session2, ReplState())
+
+    records = assert_session_file_integrity(
+        session_path(session_id),
+        expected_markers={"message", "compaction", "leaf"},
+    )
+    assert len(_debug_system_prompts(records)) == 15
+
+    session3 = Session(store=store)
+    session3.long_term_memory_enabled = False
+    store.open_session(session3)
+    resume3_console, resume3_buf = _capture()
+    assert dispatch_slash(f"/resume {session_id[:8]}", session3, resume3_console) is True
+    assert session3.session_id == session_id
+    assert session3.agent.messages == expected_goal_live
+    assert "Goal step 14 complete." in resume3_buf.getvalue()
+
+    followup = execute_shell_turn("Post-resume check", session3, console, is_tty=False)
+    assert followup.answered
+    assert followup.primary_response_text == "Post-resume check complete."
+    expected_after_followup = list(session3.agent.messages)
+    close_repl_session(session3, ReplState())
+
+    session4 = Session(store=store)
+    session4.long_term_memory_enabled = False
+    store.open_session(session4)
+    assert dispatch_slash(f"/resume {session_id[:8]}", session4, console) is True
+    assert session4.agent.messages == expected_after_followup
+
+
 def test_e2e_headless_in_memory_close_and_rotate_preserves_messages_with_debug_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

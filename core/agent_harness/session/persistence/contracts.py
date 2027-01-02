@@ -13,13 +13,14 @@ roles are kept deliberately separate, mirroring a storage-vs-repository split:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 from config.constants.session_store import SYSTEM_PROMPT_DEBUG_METADATA_VALUE
-from core.state import MutableAgentState
-from core.state.transcript_window import SESSION_SUMMARY_PREFIX, is_summary_message
+from core.state import MutableAgentState, match_turn_evidence
+from core.state.transcript_window import SESSION_SUMMARY_PREFIX, is_summary_message, summary_text
 
 
 class RestoreContextKey(StrEnum):
@@ -101,34 +102,110 @@ def conversation_messages_from_records(
     return messages
 
 
-def unpersisted_conversation_messages(
+@dataclass(frozen=True)
+class ConversationFlushPlan:
+    """Incremental writes needed to align persisted history with live state."""
+
+    messages: tuple[tuple[str, str], ...] = ()
+    compaction_summary: str | None = None
+    replacement_messages: tuple[tuple[str, str], ...] = ()
+    before_chars: int = 0
+    after_chars: int = 0
+
+
+def _pair_chars(messages: Sequence[tuple[str, str]]) -> int:
+    return sum(len(role) + len(content) + 2 for role, content in messages)
+
+
+def _estimate_tokens(chars: int) -> int:
+    return max(1, chars // 4) if chars else 0
+
+
+def plan_conversation_flush(
     live: Sequence[tuple[str, str]],
     records: Sequence[Mapping[str, Any]],
-) -> list[tuple[str, str]]:
-    """Return live transcript pairs not yet represented in ``records``."""
+) -> ConversationFlushPlan:
+    """Plan how ``flush`` persists live transcript updates onto ``records``."""
     if not live:
-        return []
+        return ConversationFlushPlan()
     live_pairs = [
         (role, content) for role, content in live if role in {"user", "assistant"} and content
     ]
     if not live_pairs:
-        return []
+        return ConversationFlushPlan()
     persisted = conversation_messages_from_records(records)
     if not persisted:
-        return live_pairs
+        return ConversationFlushPlan(messages=tuple(live_pairs))
     prefix_len = len(persisted)
     if live_pairs[:prefix_len] == persisted:
-        return live_pairs[prefix_len:]
+        return ConversationFlushPlan(messages=tuple(live_pairs[prefix_len:]))
     # In-memory window compaction replaces the oldest turns with a single
-    # summary message without writing a compaction entry. Match the tail
-    # overlap so only turns added after the last flush are appended.
+    # summary message without writing a compaction entry. Match any tail overlap
+    # so only turns added after the last flush are appended; when compaction
+    # folded every persisted turn out of the window, record a compaction
+    # snapshot so neither the summary nor the kept exchanges disappear.
     if is_summary_message(live_pairs[0]):
         tail = live_pairs[1:]
         max_overlap = min(len(persisted), len(tail))
         for overlap in range(max_overlap, 0, -1):
             if persisted[-overlap:] == tail[:overlap]:
-                return tail[overlap:]
-    return []
+                return ConversationFlushPlan(messages=tuple(tail[overlap:]))
+        summary = summary_text(live_pairs[0]).strip()
+        if summary:
+            return ConversationFlushPlan(
+                compaction_summary=summary,
+                replacement_messages=tuple(tail),
+                before_chars=_pair_chars(persisted),
+                after_chars=_pair_chars(live_pairs),
+            )
+        return ConversationFlushPlan(messages=tuple(live_pairs))
+    return ConversationFlushPlan()
+
+
+def unpersisted_conversation_messages(
+    live: Sequence[tuple[str, str]],
+    records: Sequence[Mapping[str, Any]],
+) -> list[tuple[str, str]]:
+    """Return live transcript pairs not yet represented in ``records``."""
+    plan = plan_conversation_flush(live, records)
+    if plan.compaction_summary is not None:
+        return [
+            ("assistant", f"{SESSION_SUMMARY_PREFIX}{plan.compaction_summary}"),
+            *plan.replacement_messages,
+        ]
+    return list(plan.messages)
+
+
+def persist_conversation_flush(
+    session: SessionPersistenceSource,
+    records: Sequence[Mapping[str, Any]],
+    *,
+    append_message: Callable[[str, str], Any],
+    append_compaction: Callable[..., Any],
+) -> bool:
+    """Write unpersisted conversation messages or a window-compaction snapshot."""
+    plan = plan_conversation_flush(session.agent.messages, records)
+    if plan.compaction_summary is not None:
+        evidence = getattr(session.agent, "turn_evidence", None)
+        replacement_evidence: list[dict[str, Any]] | None = None
+        if isinstance(evidence, Sequence) and not isinstance(evidence, (str, bytes)):
+            matched = match_turn_evidence(plan.replacement_messages, evidence)
+            replacement_evidence = [matched[index].to_json() for index in sorted(matched)]
+        append_compaction(
+            session.session_id,
+            summary=plan.compaction_summary,
+            first_kept_entry_id="",
+            before_chars=plan.before_chars,
+            after_chars=plan.after_chars,
+            before_tokens=_estimate_tokens(plan.before_chars),
+            after_tokens=_estimate_tokens(plan.after_chars),
+            replacement_messages=[[role, content] for role, content in plan.replacement_messages],
+            replacement_evidence=replacement_evidence,
+        )
+        return True
+    for role, content in plan.messages:
+        append_message(role, content)
+    return bool(plan.messages)
 
 
 def _compaction_replacement_pairs(raw: Sequence[Any]) -> list[tuple[str, str]]:

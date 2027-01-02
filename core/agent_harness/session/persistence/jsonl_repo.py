@@ -158,6 +158,10 @@ class JsonlSessionRepo:
             "has_snapshot": any(
                 is_conversation_message_record(rec)
                 or (
+                    rec.get("type") == "compaction"
+                    and isinstance(rec.get("replacement_messages"), list)
+                )
+                or (
                     rec.get("type") == "custom_message"
                     and rec.get("custom_type") == "accumulated_context"
                 )

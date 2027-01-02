@@ -166,3 +166,49 @@ def test_flush_does_not_repeat_compaction_history_and_survives_double_text_compa
     assert restored == expected
     assert restored[0][1].startswith(SESSION_SUMMARY_PREFIX)
     assert sum(1 for _role, text in restored if text == "after compact") == 1
+
+
+def test_flush_preserves_window_compaction_after_full_window_turnover(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """InMemorySessionStore.flush preserves full-window goal runs with zero overlap."""
+    from config.constants.conversation_history import OPENSRE_STRUCTURED_HISTORY_ENV
+    from core.agent_harness.session.persistence.contracts import plan_conversation_flush
+
+    monkeypatch.setenv(OPENSRE_STRUCTURED_HISTORY_ENV, "0")
+    storage = InMemorySessionStore()
+    session = _session(storage)
+    storage.open_session(session)
+    storage.append_turn(session, "chat", "turn 0")
+    session.agent.record_turn("turn 0", "reply 0")
+    persist_turn_system_prompt(session, phase="action_agent", system_prompt="system prompt")
+    storage.flush(session)
+
+    storage.append_turn(session, "chat", "goal turn 1")
+    for index in range(1, 15):
+        persist_turn_system_prompt(
+            session, phase="action_agent", system_prompt=f"system prompt {index}"
+        )
+        session.agent.record_turn(f"goal turn {index}", f"goal reply {index}")
+
+    expected = list(session.agent.messages)
+    assert expected[0][1].startswith(SESSION_SUMMARY_PREFIX)
+    assert "turn 0" in expected[0][1]
+
+    storage.flush(session)
+    assert conversation_messages_from_records(storage.read(session.session_id)) == expected
+
+    # Idempotent repeat flush on both a closed tip and a reopened slash turn.
+    plan = plan_conversation_flush(expected, storage.read(session.session_id))
+    assert plan.messages == ()
+    assert plan.compaction_summary is None
+    storage.append_turn(session, "slash", "/status")
+    storage.flush(session)
+    assert conversation_messages_from_records(storage.read(session.session_id)) == expected
+
+    storage.append_turn(session, "chat", "follow up")
+    session.agent.record_turn("follow up", "still saved")
+    storage.flush(session)
+    restored = conversation_messages_from_records(storage.read(session.session_id))
+    assert restored[-2:] == [("user", "follow up"), ("assistant", "still saved")]
+    assert "goal turn 14" in str(restored)

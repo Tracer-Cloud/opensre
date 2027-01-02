@@ -21,7 +21,7 @@ from config.version import get_opensre_version
 from core.agent_harness.session.persistence.contracts import (
     CHAT_KINDS,
     SessionPersistenceSource,
-    unpersisted_conversation_messages,
+    persist_conversation_flush,
 )
 from core.agent_harness.session.persistence.paths import session_path
 from infrastructure.observability.operations_log import record_operation
@@ -619,13 +619,17 @@ class JsonlSessionStore:
                 )
         if trailing_leaf:
             return
-        for role, content in unpersisted_conversation_messages(session.agent.messages, records):
-            self.append_message(
+        persist_conversation_flush(
+            session,
+            records,
+            append_message=lambda role, content: self.append_message(
                 session.session_id,
                 role=role,
                 content=content,
                 metadata={"kind": "chat"},
-            )
+            ),
+            append_compaction=self.append_compaction,
+        )
         duration_secs = max(
             0,
             int(
@@ -872,7 +876,7 @@ class JsonlSessionStore:
     @staticmethod
     def _has_turns(records: list[dict[str, Any]]) -> bool:
         return any(
-            rec.get("type") == "message"
+            rec.get("type") in {"message", "compaction"}
             or (rec.get("type") == "custom_message" and rec.get("custom_type") == "turn_stub")
             for rec in records
         )

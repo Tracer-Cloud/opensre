@@ -514,3 +514,97 @@ def test_flush_appends_only_new_turn_after_window_compaction(storage_home: Path)
         ("user", "turn 3"),
         ("assistant", "reply 3"),
     ]
+
+
+def test_flush_preserves_summary_and_window_when_window_compaction_has_no_overlap(
+    storage_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spanning a full window between flushes must keep summary and kept turns on resume."""
+    from config.constants.conversation_history import OPENSRE_STRUCTURED_HISTORY_ENV
+    from core.agent_harness.session.persistence.contracts import (
+        is_debug_system_prompt_record,
+        plan_conversation_flush,
+        unpersisted_conversation_messages,
+    )
+    from core.state import MutableAgentState
+    from core.state.transcript_window import SESSION_SUMMARY_PREFIX
+    from infrastructure.observability.trace.prompts import persist_turn_system_prompt
+
+    monkeypatch.setenv(OPENSRE_STRUCTURED_HISTORY_ENV, "0")
+    storage = JsonlSessionStore()
+    session = _session()
+    session.agent = MutableAgentState(messages=[("user", "turn 0"), ("assistant", "reply 0")])
+    session.store = storage
+    storage.open_session(session)
+    storage.append_turn(session, "chat", "turn 0")
+    persist_turn_system_prompt(session, phase="action_agent", system_prompt="system prompt")
+    storage.flush(session)
+
+    storage.reopen_session(session.session_id)
+    storage.append_turn(session, "chat", "goal turn 1")
+    for index in range(1, 15):
+        persist_turn_system_prompt(
+            session, phase="action_agent", system_prompt=f"system prompt {index}"
+        )
+        session.agent.record_turn(f"goal turn {index}", f"goal reply {index}")
+
+    expected_live = list(session.agent.messages)
+    assert expected_live[0][0] == "assistant"
+    assert expected_live[0][1].startswith(SESSION_SUMMARY_PREFIX)
+    assert "turn 0" in expected_live[0][1]
+    assert len(expected_live) == 23
+
+    records = [
+        json.loads(line)
+        for line in session_path(session.session_id).read_text(encoding="utf-8").splitlines()
+    ]
+    assert unpersisted_conversation_messages(expected_live, records) == expected_live
+
+    storage.flush(session)
+    loaded = JsonlSessionRepo().load_session(session.session_id)
+    assert loaded is not None
+    assert loaded[RestoreContextKey.CLI_AGENT_MESSAGES] == expected_live
+
+    # Subsequent flush without new conversation turns stays idempotent even with a reopened tip.
+    post_flush_records = [
+        json.loads(line)
+        for line in session_path(session.session_id).read_text(encoding="utf-8").splitlines()
+    ]
+    assert plan_conversation_flush(expected_live, post_flush_records).messages == ()
+    assert plan_conversation_flush(expected_live, post_flush_records).compaction_summary is None
+    storage.reopen_session(session.session_id)
+    storage.append_turn(session, "slash", "/status")
+    storage.flush(session)
+    reloaded = JsonlSessionRepo().load_session(session.session_id)
+    assert reloaded is not None
+    assert reloaded[RestoreContextKey.CLI_AGENT_MESSAGES] == expected_live
+
+    # Adding one turn after a no-overlap flush appends cleanly without losing summary context.
+    storage.reopen_session(session.session_id)
+    storage.append_turn(session, "chat", "goal turn 15")
+    session.agent.record_turn("goal turn 15", "goal reply 15")
+    storage.flush(session)
+
+    resumed_state = MutableAgentState()
+    after_one = JsonlSessionRepo().load_session(session.session_id)
+    assert after_one is not None
+    resumed_state.messages = after_one[RestoreContextKey.CLI_AGENT_MESSAGES]
+    assert resumed_state.messages == session.agent.messages
+
+    # Spanning a second full window between flushes also survives cleanly.
+    storage.reopen_session(session.session_id)
+    storage.append_turn(session, "chat", "goal turn 16")
+    for index in range(16, 30):
+        session.agent.record_turn(f"goal turn {index}", f"goal reply {index}")
+    second_expected = list(session.agent.messages)
+    storage.flush(session)
+    after_two = JsonlSessionRepo().load_session(session.session_id)
+    assert after_two is not None
+    assert after_two[RestoreContextKey.CLI_AGENT_MESSAGES] == second_expected
+    assert all(
+        rec.get("role") != "system" or is_debug_system_prompt_record(rec)
+        for rec in [
+            json.loads(line)
+            for line in session_path(session.session_id).read_text(encoding="utf-8").splitlines()
+        ]
+    )
