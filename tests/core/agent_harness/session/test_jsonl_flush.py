@@ -285,3 +285,232 @@ def test_session_transcript_is_readable_by_its_owner_only(storage_home: Path) ->
     session = _session("sess-private")
     JsonlSessionStore().open_session(session)
     assert stat.S_IMODE(session_path("sess-private").stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize("with_turn_stub", [False, True])
+def test_flush_persists_chat_when_only_debug_system_prompt_exists(
+    storage_home: Path, with_turn_stub: bool
+) -> None:
+    """A diagnostic system prompt must not suppress flushing conversation messages."""
+    from infrastructure.observability.trace.prompts import persist_turn_system_prompt
+
+    storage = JsonlSessionStore()
+    session = _session(messages=[("user", "hello"), ("assistant", "world")])
+    session.store = storage
+    storage.open_session(session)
+    if with_turn_stub:
+        storage.append_turn(session, "chat", "hello")
+    persist_turn_system_prompt(session, phase="action_agent", system_prompt="system prompt")
+
+    storage.flush(session)
+
+    records = [
+        json.loads(line)
+        for line in session_path(session.session_id).read_text(encoding="utf-8").splitlines()
+    ]
+    chat_messages = [
+        (rec.get("role"), rec.get("content"))
+        for rec in records
+        if rec.get("type") == "message"
+        and not (
+            isinstance(rec.get("metadata"), dict)
+            and rec["metadata"].get("debug") == "system_prompt"
+        )
+    ]
+    assert chat_messages == [("user", "hello"), ("assistant", "world")]
+    assert any(
+        rec.get("type") == "message"
+        and rec.get("role") == "system"
+        and rec.get("metadata", {}).get("debug") == "system_prompt"
+        for rec in records
+    )
+
+
+def test_flush_appends_only_unpersisted_turns_alongside_debug_prompt(
+    storage_home: Path,
+) -> None:
+    """Existing chat messages are not duplicated, while later turns still flush."""
+    storage = JsonlSessionStore()
+    session = _session(
+        messages=[
+            ("user", "turn 1"),
+            ("assistant", "reply 1"),
+            ("user", "turn 2"),
+            ("assistant", "reply 2"),
+        ]
+    )
+    storage.open_session(session)
+    storage.append_message(
+        session.session_id,
+        role="system",
+        content="system prompt",
+        metadata={"kind": "action_agent", "debug": "system_prompt"},
+    )
+    storage.append_turn_detail(session.session_id, "chat", "turn 1", response="reply 1")
+
+    storage.flush(session)
+    storage.reopen_session(session.session_id)
+    storage.flush(session)
+
+    loaded = JsonlSessionRepo().load_session(session.session_id)
+    assert loaded is not None
+    assert loaded[RestoreContextKey.CLI_AGENT_MESSAGES] == [
+        ("user", "turn 1"),
+        ("assistant", "reply 1"),
+        ("user", "turn 2"),
+        ("assistant", "reply 2"),
+    ]
+
+
+def test_flush_persists_chat_when_non_debug_system_message_exists(storage_home: Path) -> None:
+    """A non-debug system message without chat history still allows flushing chat."""
+    storage = JsonlSessionStore()
+    session = _session(messages=[("user", "hello"), ("assistant", "world")])
+    storage.open_session(session)
+    storage.append_message(
+        session.session_id,
+        role="system",
+        content="operator note",
+        metadata={"kind": "notice"},
+    )
+
+    storage.flush(session)
+
+    loaded = JsonlSessionRepo().load_session(session.session_id)
+    assert loaded is not None
+    assert loaded[RestoreContextKey.CLI_AGENT_MESSAGES] == [
+        ("user", "hello"),
+        ("assistant", "world"),
+    ]
+
+
+def test_flush_does_not_repeat_compaction_history_on_restore(storage_home: Path) -> None:
+    """Compaction already saved the kept turns; flush must write only later turns."""
+    from core.state.transcript_window import SESSION_SUMMARY_PREFIX
+
+    summary = "Checkout was slow."
+    kept = [("user", "still failing"), ("assistant", "Checking p99.")]
+    extra = [("user", "retry it"), ("assistant", "Rerunning.")]
+    live = [("assistant", f"{SESSION_SUMMARY_PREFIX}{summary}"), *kept, *extra]
+    storage = JsonlSessionStore()
+    session = _session(messages=live)
+    storage.open_session(session)
+    storage.append_message(
+        session.session_id,
+        role="system",
+        content="system prompt",
+        metadata={"kind": "action_agent", "debug": "system_prompt"},
+    )
+    storage.append_compaction(
+        session.session_id,
+        summary=summary,
+        first_kept_entry_id="kept-1",
+        before_chars=80,
+        after_chars=40,
+        replacement_messages=[[role, text] for role, text in kept],
+    )
+
+    storage.flush(session)
+
+    loaded = JsonlSessionRepo().load_session(session.session_id)
+    assert loaded is not None
+    restored = loaded[RestoreContextKey.CLI_AGENT_MESSAGES]
+    assert restored == live
+    assert sum(1 for _role, text in restored if text == "still failing") == 1
+
+
+def test_flush_keeps_chat_and_evidence_after_two_text_compactions(
+    storage_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two text-only compactions must preserve kept turns and tool evidence on restore."""
+    from config.constants.conversation_history import OPENSRE_STRUCTURED_HISTORY_ENV
+    from core.agent_harness.turns.structured_history import build_turn_evidence
+    from core.agent_harness.turns.transcript_compaction import compact_session_branch
+
+    monkeypatch.setenv(OPENSRE_STRUCTURED_HISTORY_ENV, "0")
+    storage = JsonlSessionStore()
+    messages: list[tuple[str, str]] = []
+    evidence = []
+    for index in range(10):
+        user_text = f"check run {index} " + "y" * 180
+        reply = f"Run {index} failed. " + "z" * 180
+        tool_items = (
+            {
+                "kind": "assistant",
+                "text": "",
+                "tool_calls": [{"id": f"call_{index}", "name": "github_cli", "input": {}}],
+            },
+            {
+                "kind": "tool_results",
+                "results": [
+                    {
+                        "id": f"call_{index}",
+                        "name": "github_cli",
+                        "content": f"run-{index} failed",
+                    }
+                ],
+            },
+        )
+        messages.extend([("user", user_text), ("assistant", reply)])
+        evidence.append(build_turn_evidence(user_text, reply, tool_items))
+
+    session = _session(messages=messages)
+    session.agent.turn_evidence = evidence
+    session.store = storage
+    storage.open_session(session)
+    storage.append_message(
+        session.session_id,
+        role="system",
+        content="system prompt",
+        metadata={"kind": "action_agent", "debug": "system_prompt"},
+    )
+
+    assert compact_session_branch(session) is not None
+    assert compact_session_branch(session) is not None
+    live = list(session.agent.messages)
+    kept_user = [text for role, text in live if role == "user"]
+    storage.flush(session)
+
+    loaded = JsonlSessionRepo().load_session(session.session_id)
+    assert loaded is not None
+    assert loaded[RestoreContextKey.CLI_AGENT_MESSAGES] == live
+    restored_evidence = loaded[RestoreContextKey.TURN_EVIDENCE]
+    assert [item["user_text"] for item in restored_evidence] == kept_user
+    assert any("run-" in str(item.get("items")) for item in restored_evidence)
+
+
+def test_flush_appends_only_new_turn_after_window_compaction(storage_home: Path) -> None:
+    """In-memory sliding-window overflow after a prior flush must not drop or duplicate."""
+    from core.state.transcript_window import SESSION_SUMMARY_PREFIX
+
+    storage = JsonlSessionStore()
+    session = _session(
+        messages=[
+            ("assistant", f"{SESSION_SUMMARY_PREFIX}Earlier summary"),
+            ("user", "turn 2"),
+            ("assistant", "reply 2"),
+            ("user", "turn 3"),
+            ("assistant", "reply 3"),
+        ]
+    )
+    storage.open_session(session)
+    for role, content in (
+        ("user", "turn 1"),
+        ("assistant", "reply 1"),
+        ("user", "turn 2"),
+        ("assistant", "reply 2"),
+    ):
+        storage.append_message(session.session_id, role=role, content=content)
+
+    storage.flush(session)
+
+    loaded = JsonlSessionRepo().load_session(session.session_id)
+    assert loaded is not None
+    assert loaded[RestoreContextKey.CLI_AGENT_MESSAGES] == [
+        ("user", "turn 1"),
+        ("assistant", "reply 1"),
+        ("user", "turn 2"),
+        ("assistant", "reply 2"),
+        ("user", "turn 3"),
+        ("assistant", "reply 3"),
+    ]

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from config.constants.session_store import SYSTEM_PROMPT_DEBUG_METADATA_VALUE
+
 
 def persist_turn_system_prompt(
     session: Any,
@@ -26,7 +28,7 @@ def persist_turn_system_prompt(
         session_id,
         role="system",
         content=text,
-        metadata={"kind": phase, "debug": "system_prompt"},
+        metadata={"kind": phase, "debug": SYSTEM_PROMPT_DEBUG_METADATA_VALUE},
     )
 
 

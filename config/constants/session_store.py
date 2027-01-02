@@ -7,5 +7,6 @@ from __future__ import annotations
 # without corrupting it. Off by default: a single-task deployment cannot hit the
 # hazard and should not pay the per-write lock cost. Turn on when running N tasks.
 OPENSRE_SESSION_FILE_LOCK_ENV = "OPENSRE_SESSION_FILE_LOCK"
+SYSTEM_PROMPT_DEBUG_METADATA_VALUE = "system_prompt"
 
-__all__ = ["OPENSRE_SESSION_FILE_LOCK_ENV"]
+__all__ = ["OPENSRE_SESSION_FILE_LOCK_ENV", "SYSTEM_PROMPT_DEBUG_METADATA_VALUE"]

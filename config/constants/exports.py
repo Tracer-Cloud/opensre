@@ -640,6 +640,7 @@ EXPORTS: dict[str, str] = {
     "SERVICENOW_USERNAME_ENV": "servicenow",
     # session_store
     "OPENSRE_SESSION_FILE_LOCK_ENV": "session_store",
+    "SYSTEM_PROMPT_DEBUG_METADATA_VALUE": "session_store",
     # signoz
     "SIGNOZ_API_KEY_ENV": "signoz",
     "SIGNOZ_URL_ENV": "signoz",
