@@ -149,3 +149,51 @@ def test_padded_bold_strips_inner_spaces() -> None:
 
 def test_dunder_filenames_are_not_eaten_as_bold() -> None:
     assert markdown_to_telegram_html("see __init__.py") == "see __init__.py"
+
+
+def test_bold_link_restores_nested_placeholder() -> None:
+    out = markdown_to_telegram_html("**[PR #12](https://example.com/12)** is blocked")
+    assert out == '<b><a href="https://example.com/12">PR #12</a></b> is blocked'
+    assert "\x00" not in out
+
+
+def test_bold_code_restores_nested_placeholder() -> None:
+    out = markdown_to_telegram_html("**`checkout-api`** is down")
+    assert out == "<b><code>checkout-api</code></b> is down"
+    assert "\x00" not in out
+
+
+def test_commit_link_with_code_label_renders_plain_link_text() -> None:
+    out = markdown_to_telegram_html("at [`69937eb`](https://example.com/c/69937eb)")
+    assert out == 'at <a href="https://example.com/c/69937eb">69937eb</a>'
+    assert "\x00" not in out
+
+
+def test_slack_link_with_code_label_renders_plain_link_text() -> None:
+    out = markdown_to_telegram_html("at <https://example.com/c/69937eb|`69937eb`>")
+    assert out == 'at <a href="https://example.com/c/69937eb">69937eb</a>'
+    assert "\x00" not in out
+
+
+def test_link_label_with_code_and_html_chars_escapes_once() -> None:
+    out = markdown_to_telegram_html("[fix `a < b` & retry](https://example.com)")
+    assert out == '<a href="https://example.com">fix a &lt; b &amp; retry</a>'
+    assert "\x00" not in out
+
+
+def test_bold_commit_link_and_multiple_spans_inside_bold() -> None:
+    assert markdown_to_telegram_html("**[`69937eb`](https://example.com/c/69937eb)**") == (
+        '<b><a href="https://example.com/c/69937eb">69937eb</a></b>'
+    )
+    assert markdown_to_telegram_html("**[PR #12](https://example.com/12) in `checkout-api`**") == (
+        '<b><a href="https://example.com/12">PR #12</a> in <code>checkout-api</code></b>'
+    )
+    assert markdown_to_telegram_html("*<https://example.com/12|PR #12>* and *`svc`*") == (
+        '<b><a href="https://example.com/12">PR #12</a></b> and <b><code>svc</code></b>'
+    )
+
+
+def test_markdown_link_wrapping_slack_link_does_not_leak_placeholder() -> None:
+    out = markdown_to_telegram_html("[<https://example.com/a|label>](https://example.com/c)")
+    assert out == '<a href="https://example.com/c">label</a>'
+    assert "\x00" not in out

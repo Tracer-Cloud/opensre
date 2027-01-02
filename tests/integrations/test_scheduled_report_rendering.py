@@ -216,3 +216,31 @@ def test_a_bold_statement_with_nothing_under_it_is_kept_as_content() -> None:
     assert [section.heading for section in layout.sections] == ["CI"]
     assert layout.sections[0].lines[-1].text == "**Deploys all health-checked.**"
     assert "*Deploys all health-checked.*" in _texts(blocks)
+
+
+def test_commit_link_and_bold_nested_spans_render_without_placeholders() -> None:
+    report = (
+        "# Status\n"
+        "- **[PR #12](https://example.com/12)** is blocked\n"
+        "- **`checkout-api`** is down\n"
+        "- at [`69937eb`](https://example.com/c/69937eb)\n"
+        "- via <https://example.com/c/abcdef1|`abcdef1`>\n"
+    )
+
+    email = render_report_email(report, loop_name=_LOOP)
+    telegram = telegram_report_html(report, loop_name=_LOOP)
+
+    assert "\x00" not in email.html
+    assert '<strong><a href="https://example.com/12"' in email.html
+    assert ">PR #12</a></strong>" in email.html
+    assert "<strong><code " in email.html and ">checkout-api</code></strong>" in email.html
+    assert '<a href="https://example.com/c/69937eb"' in email.html
+    assert ">69937eb</code></a>" in email.html
+    assert ">abcdef1</code></a>" in email.html
+    assert "at 69937eb (https://example.com/c/69937eb)" in email.text
+
+    assert "\x00" not in telegram
+    assert '<b><a href="https://example.com/12">PR #12</a></b> is blocked' in telegram
+    assert "<b><code>checkout-api</code></b> is down" in telegram
+    assert 'at <a href="https://example.com/c/69937eb">69937eb</a>' in telegram
+    assert 'via <a href="https://example.com/c/abcdef1">abcdef1</a>' in telegram

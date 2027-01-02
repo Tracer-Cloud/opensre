@@ -166,8 +166,9 @@ def _inline_html(text: str) -> str:
     escaped = html.escape(text)
     escaped = _BOLD.sub(lambda m: f"<strong>{m.group(1) or m.group(2)}</strong>", escaped)
     escaped = _ITALIC.sub(lambda m: f"<em>{m.group(1)}</em>", escaped)
-    for index, fragment in enumerate(stash):
-        escaped = escaped.replace(f"\x00{index}\x00", fragment)
+    # Restore newest first so nested placeholders (e.g. code inside a link label) expand.
+    for index in range(len(stash) - 1, -1, -1):
+        escaped = escaped.replace(f"\x00{index}\x00", stash[index])
     return escaped
 
 

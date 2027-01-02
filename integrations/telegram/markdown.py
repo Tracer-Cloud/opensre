@@ -73,14 +73,23 @@ def _render_line(line: str) -> str:
 
 def _render_inline(line: str) -> str:
     stash: list[str] = []
+    plain: dict[int, str] = {}
 
-    def keep(rendered: str) -> str:
+    def keep(rendered: str, plain_text: str | None = None) -> str:
+        index = len(stash)
         stash.append(rendered)
-        return f"\x00{len(stash) - 1}\x00"
+        if plain_text is not None:
+            plain[index] = plain_text
+        return f"\x00{index}\x00"
 
     def link(label: str, url: str) -> str:
-        safe_label = label.replace("|", "¦").strip() or url
-        return f'<a href="{html.escape(url, quote=True)}">{html.escape(safe_label)}</a>'
+        # Telegram drops the link when a code entity covers the same text.
+        expanded = _PLACEHOLDER.sub(lambda m: plain.get(int(m.group(1)), m.group(0)), label)
+        safe_label = expanded.replace("|", "¦").strip() or url
+        return keep(
+            f'<a href="{html.escape(url, quote=True)}">{html.escape(safe_label)}</a>',
+            safe_label,
+        )
 
     def bold_html(match: re.Match[str], rendered: str) -> str:
         underscore_inner = match.group(2)
@@ -94,14 +103,17 @@ def _render_inline(line: str) -> str:
 
     # Stash rendered spans behind placeholders so escaping can't touch them.
     text = _INLINE_CODE.sub(
-        lambda m: keep(f"<code>{html.escape(m.group(1), quote=False)}</code>"), line
+        lambda m: keep(f"<code>{html.escape(m.group(1), quote=False)}</code>", m.group(1)), line
     )
-    text = _SLACK_LINK.sub(lambda m: keep(link(m.group(2) or m.group(1), m.group(1))), text)
-    text = _MD_LINK.sub(lambda m: keep(link(m.group(1), m.group(2))), text)
+    text = _SLACK_LINK.sub(lambda m: link(m.group(2) or m.group(1), m.group(1)), text)
+    text = _MD_LINK.sub(lambda m: link(m.group(1), m.group(2)), text)
     text = _BOLD.sub(lambda m: bold_html(m, text), text)
     text = html.escape(text, quote=False)
     text = _ITALIC.sub(r"<i>\1</i>", text)
-    return _PLACEHOLDER.sub(lambda m: stash[int(m.group(1))], text)
+    # Restore newest first so nested placeholders (e.g. links or code inside bold) expand.
+    for index in range(len(stash) - 1, -1, -1):
+        text = text.replace(f"\x00{index}\x00", stash[index])
+    return text
 
 
 def _is_table_row(line: str) -> bool:
