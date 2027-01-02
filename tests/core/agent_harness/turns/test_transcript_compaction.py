@@ -204,3 +204,20 @@ def test_many_short_turns_are_summarized_with_their_tool_output() -> None:
     kept_turns = [text for role, text in session.agent.messages if role == "user"]
     assert len(kept_turns) <= 20
     assert kept_turns[-1] == "check run 60"
+
+
+@pytest.mark.usefixtures("text_history")
+def test_two_char_compactions_persist_replacement_messages_and_kept_evidence() -> None:
+    """Repeated text-only compaction must keep replacement turns and matching tool evidence."""
+    session = _session_with_evidence(10, result_chars=220)
+
+    assert compact_session_branch(session) is not None
+    assert compact_session_branch(session) is not None
+
+    live = list(session.agent.messages)
+    kept_user = [text for role, text in live[1:] if role == "user"]
+    assert len(session.store.compactions) == 2
+    last = session.store.compactions[-1]
+    assert last["replacement_messages"] == [list(pair) for pair in live[1:]]
+    assert [item["user_text"] for item in last["replacement_evidence"]] == kept_user
+    assert any("run-" in str(item.get("items")) for item in last["replacement_evidence"])

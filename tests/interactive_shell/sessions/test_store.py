@@ -661,6 +661,21 @@ def test_load_recent_reports_has_snapshot_false_without_conversation(tmp_path: P
     assert results[0]["has_snapshot"] is False
 
 
+def test_load_recent_reports_has_snapshot_false_for_debug_prompt_only(tmp_path: Path) -> None:
+    from infrastructure.observability.trace.prompts import persist_turn_system_prompt
+
+    session = _make_session()
+    with _patch_dir(tmp_path):
+        SessionStore.open_session(session)
+        SessionStore.append_turn(session, "chat", "hi")
+        persist_turn_system_prompt(session, phase="action_agent", system_prompt="debug prompt")
+        SessionStore.flush(session)
+
+        results = SessionStore.load_recent()
+
+    assert results[0]["has_snapshot"] is False
+
+
 def test_load_recent_returns_newest_first(tmp_path: Path) -> None:
     for started in ["2024-01-01T10:00:00+00:00", "2024-01-02T10:00:00+00:00"]:
         sid = str(uuid.uuid4())

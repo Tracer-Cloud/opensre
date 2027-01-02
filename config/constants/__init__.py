@@ -1497,6 +1497,9 @@ if TYPE_CHECKING:
     from config.constants.session_store import (
         OPENSRE_SESSION_FILE_LOCK_ENV as OPENSRE_SESSION_FILE_LOCK_ENV,
     )
+    from config.constants.session_store import (
+        SYSTEM_PROMPT_DEBUG_METADATA_VALUE as SYSTEM_PROMPT_DEBUG_METADATA_VALUE,
+    )
     from config.constants.signoz import (
         SIGNOZ_API_KEY_ENV as SIGNOZ_API_KEY_ENV,
     )

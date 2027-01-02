@@ -6,7 +6,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from core.agent_harness.session.persistence.contracts import SessionPersistenceSource
+from core.agent_harness.session.persistence.contracts import (
+    SessionPersistenceSource,
+    persist_conversation_flush,
+)
 
 
 def _now() -> str:
@@ -275,13 +278,16 @@ class InMemorySessionStore:
                 records = self._files.get(session.session_id, records)
         if trailing_leaf:
             return
-        if session.agent.messages and not any(rec.get("type") == "message" for rec in records):
-            for role, content in session.agent.messages:
-                self._append(
-                    session.session_id,
-                    "message",
-                    {"role": role, "content": content, "metadata": {"kind": "chat"}},
-                )
+        if persist_conversation_flush(
+            session,
+            records,
+            append_message=lambda role, content: self._append(
+                session.session_id,
+                "message",
+                {"role": role, "content": content, "metadata": {"kind": "chat"}},
+            ),
+            append_compaction=self.append_compaction,
+        ):
             records = self._files.get(session.session_id, records)
         self._append(
             session.session_id,
